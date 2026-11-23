@@ -68,36 +68,6 @@ final class Config
     ];
 
     /**
-     * Enable CORS (Cross-Origin Resource Sharing) headers.
-     * Set to true to allow cross-origin requests from web applications.
-     */
-    public const ENABLE_CORS = true;
-
-    /**
-     * Allowed origins for CORS requests.
-     *
-     * WARNING: '*' allows all origins and is NOT recommended for production.
-     * Set 'cors_allowed_origin' in config.php to override this
-     * per environment (e.g., 'https://example.com').
-     */
-    public const CORS_ALLOWED_ORIGIN = '*';
-
-    /**
-     * Allowed HTTP methods for CORS requests.
-     */
-    public const CORS_ALLOWED_METHODS = 'GET, POST, OPTIONS';
-
-    /**
-     * Allowed headers for CORS requests.
-     */
-    public const CORS_ALLOWED_HEADERS = 'Content-Type, Authorization, X-Api-Key';
-
-    /**
-     * Max age for CORS preflight cache (in seconds).
-     */
-    public const CORS_MAX_AGE = 3600;
-
-    /**
      * Prevent instantiation of this utility class.
      */
     private function __construct() {}

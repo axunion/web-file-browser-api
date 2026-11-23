@@ -14,7 +14,7 @@ echo "Testing directory listing endpoint...\n";
 
 // Test 1: List root directory
 echo "  - List root directory... ";
-$response = ApiTestHelpers::get('/list/', ['path' => '']);
+$response = ApiTestHelpers::signedPost('/list/', ['path' => '']);
 ApiTestHelpers::assertSuccess($response, 'Root directory listing');
 ApiTestHelpers::assertArrayHasKey('list', $response['json'], 'Response has list key');
 ApiTestHelpers::assertTrue(is_array($response['json']['list']), 'List is an array');
@@ -22,30 +22,30 @@ echo "OK\n";
 
 // Test 2: List existing subdirectory
 echo "  - List existing subdirectory... ";
-$response = ApiTestHelpers::get('/list/', ['path' => 'directory']);
+$response = ApiTestHelpers::signedPost('/list/', ['path' => 'directory']);
 ApiTestHelpers::assertSuccess($response, 'Subdirectory listing');
 ApiTestHelpers::assertArrayHasKey('list', $response['json'], 'Response has list key');
 echo "OK\n";
 
 // Test 3: Invalid path (path traversal attempt)
 echo "  - Reject path traversal attempt... ";
-$response = ApiTestHelpers::get('/list/', ['path' => '../../../etc']);
+$response = ApiTestHelpers::signedPost('/list/', ['path' => '../../../etc']);
 ApiTestHelpers::assertError($response, 400, 'Path traversal rejected');
 foreach (['..', 'trash/..'] as $dotDotPath) {
-    $response = ApiTestHelpers::get('/list/', ['path' => $dotDotPath]);
+    $response = ApiTestHelpers::signedPost('/list/', ['path' => $dotDotPath]);
     ApiTestHelpers::assertError($response, 400, "Trailing dot-dot rejected ({$dotDotPath})");
 }
 echo "OK\n";
 
 // Test 4: Non-existent directory
 echo "  - Handle non-existent directory... ";
-$response = ApiTestHelpers::get('/list/', ['path' => 'nonexistent-dir']);
+$response = ApiTestHelpers::signedPost('/list/', ['path' => 'nonexistent-dir']);
 ApiTestHelpers::assertError($response, 400, 'Non-existent directory');
 echo "OK\n";
 
 // Test 5: Verify response structure
 echo "  - Verify response structure... ";
-$response = ApiTestHelpers::get('/list/', ['path' => '']);
+$response = ApiTestHelpers::signedPost('/list/', ['path' => '']);
 ApiTestHelpers::assertSuccess($response);
 if (!empty($response['json']['list'])) {
     $firstItem = $response['json']['list'][0];
@@ -60,7 +60,7 @@ echo "OK\n";
 
 // Test 6: Check content-type header
 echo "  - Verify JSON content-type... ";
-$response = ApiTestHelpers::get('/list/', ['path' => '']);
+$response = ApiTestHelpers::signedPost('/list/', ['path' => '']);
 $contentType = $response['headers']['Content-Type'] ?? '';
 ApiTestHelpers::assertTrue(
     is_string($contentType) && str_contains($contentType, 'application/json'),
@@ -73,7 +73,7 @@ echo "  - List trash directory... ";
 $trashDir = __DIR__ . '/storage/trash';
 $trashTestFile = $trashDir . '/list-test-trash-item.txt';
 file_put_contents($trashTestFile, 'trash content');
-$response = ApiTestHelpers::get('/list/', ['path' => 'trash']);
+$response = ApiTestHelpers::signedPost('/list/', ['path' => 'trash']);
 ApiTestHelpers::assertSuccess($response, 'Trash listing');
 ApiTestHelpers::assertArrayHasKey('list', $response['json'], 'Trash response has list key');
 @unlink($trashTestFile);
@@ -81,14 +81,18 @@ echo "OK\n";
 
 // Test 8: Reject array path parameter with 400 (not 500)
 echo "  - Reject array path parameter... ";
-$response = ApiTestHelpers::get('/list/', ['path' => ['x']]);
+$response = ApiTestHelpers::signedPost('/list/', ['path' => ['x']]);
 ApiTestHelpers::assertError($response, 400, 'Array path parameter rejected');
+foreach ([null, 0, false] as $value) {
+    $response = ApiTestHelpers::signedPost('/list/', ['path' => $value]);
+    ApiTestHelpers::assertError($response, 400, 'Non-string path rejected (' . var_export($value, true) . ')');
+}
 echo "OK\n";
 
-// Test 9: Reject POST method (list is GET-only)
-echo "  - Reject POST method... ";
-$response = ApiTestHelpers::post('/list/', ['path' => '']);
-ApiTestHelpers::assertError($response, 405, 'POST method rejected on list endpoint');
+// Test 9: Reject GET method (every endpoint is a signed POST)
+echo "  - Reject GET method... ";
+$response = ApiTestHelpers::request('GET', '/list/?path=');
+ApiTestHelpers::assertError($response, 405, 'GET method rejected on list endpoint');
 echo "OK\n";
 
 echo "All list endpoint tests passed!\n";

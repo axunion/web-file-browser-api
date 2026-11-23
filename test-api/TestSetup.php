@@ -22,7 +22,7 @@ const TEST_CONFIG = __DIR__ . '/config.php';
  *
  * @param int    $port     Port to listen on
  * @param string $extraEnv Extra environment assignments for the server
- *                         command, overriding the defaults (e.g. 'API_KEY=secret')
+ *                         command, overriding the defaults (e.g. 'APP_CONFIG=/tmp/x.php')
  * @return int Server process ID
  */
 function startTestServer(int $port = SERVER_PORT, string $extraEnv = ''): int

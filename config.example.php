@@ -5,10 +5,11 @@ declare(strict_types=1);
 // Copy to config.php in APP_DIR (beside src/) and adjust. config.php is never
 // committed or deployed; place it on the server by hand.
 return [
-    'data_dir'            => __DIR__ . '/storage/data',
-    'trash_dir'           => __DIR__ . '/storage/trash',
-    // Uncomment and set a long random value (e.g. bin2hex(random_bytes(32))).
-    // Never deploy this placeholder: it is public in the repository.
-    // 'api_key'          => '',
-    'cors_allowed_origin' => 'https://example.com', // default: '*'
+    'data_dir'      => __DIR__ . '/storage/data',
+    'trash_dir'     => __DIR__ . '/storage/trash',
+    // Two distinct secrets of at least 32 characters, shared with the Worker,
+    // e.g. bin2hex(random_bytes(32)) each. Until both are set, every request
+    // fails with 500.
+    'worker_secret' => '', // signs Worker -> API requests
+    'url_secret'    => '', // signs browser-facing URLs
 ];

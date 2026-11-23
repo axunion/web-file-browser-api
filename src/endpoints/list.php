@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-validateMethod(['GET']);
-
 try {
-    $rawPath = getInput(INPUT_GET, 'path', '');
+    $rawPath = jsonInput('path');
     $target = resolvePathWithTrash($rawPath);
 
     if (!is_dir($target) || !is_readable($target)) {

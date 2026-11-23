@@ -1,20 +1,79 @@
-# API Usage Guide (Frontend)
+# API Usage Guide (Cloudflare Worker)
 
-Full API reference: [`openapi.yaml`](openapi.yaml) — open in [Swagger Editor](https://editor.swagger.io/) for interactive documentation. The spec omits a `servers` entry; set the base URL in Swagger Editor's **Servers** field to match your deployment (e.g. `https://example.com/files`).
+Only the Worker calls this API; browsers never do, and responses carry no CORS headers.
+The trust model is in [`architecture.md`](architecture.md); the full endpoint reference
+is [`openapi.yaml`](openapi.yaml) (viewable in [Swagger Editor](https://editor.swagger.io/)).
 
-## Base URL
+Uploads and downloads are not available yet. They return as browser-facing signed URLs
+(`GET /file`, `POST /upload`) in phase 3 of `architecture.md`.
 
-The URL prefix is the URL of the server's `PUBLIC_DIR`. Configure it once for your environment:
+## Base URL and secrets
 
-```js
-const API_BASE = "/files";  // adjust to match your PUBLIC_DIR deployment path
+The base URL is the URL of the server's `PUBLIC_DIR`; endpoints sit directly under it,
+with or without a trailing slash. For example, if `PUBLIC_DIR` is
+`/home/user/public_html/files/`, the base URL is `https://example.com/files` and listing
+is `https://example.com/files/list`. Any other path returns 404.
+
+Store these as Worker secrets (`wrangler secret put`), never in code:
+
+- `API_BASE`: the base URL above. It must be `https://`: a signed request sent over
+  `http://` goes out in cleartext and can be replayed for 300 seconds.
+- `WORKER_SECRET`: the same value as `worker_secret` in the server's `config.php`.
+- `URL_SECRET`: the same value as `url_secret` (used from phase 3).
+
+Give every deployment (production, staging, local) its own pair of secrets: the
+signature doesn't cover the host, so a shared secret lets a request captured on one be
+replayed on another.
+
+## Signing requests
+
+Every endpoint is a `POST` with a JSON object body of at most 64 KiB. The Worker signs
+each request:
+
+```
+canonical = "POST\n" + PATH + "\n" + TIMESTAMP + "\n" + hex(SHA-256(body))
+X-Timestamp: TIMESTAMP           (Unix seconds)
+X-Signature: hex(HMAC-SHA256(WORKER_SECRET, canonical))   (lowercase)
 ```
 
-Endpoints sit directly under that URL, with or without a trailing slash. For example, if `PUBLIC_DIR` is `/home/user/public_html/files/`, the base URL is `/files` and listing is `/files/list/`. Any other path under it returns 404.
+`PATH` is `/` plus the endpoint name (`/list`, `/rename`, `/move`, `/delete`), without a
+trailing slash or query string. Sign the exact string you send as the body: re-encoding
+the JSON after signing breaks the signature.
 
-## Response Format
+```js
+const enc = new TextEncoder();
+const hex = (buf) =>
+  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-Every endpoint returns JSON with a `status` field:
+async function callApi(env, name, payload) {
+  const body = JSON.stringify(payload);
+  const ts = Math.floor(Date.now() / 1000).toString();
+  const bodyHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(body)));
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(env.WORKER_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const sig = hex(await crypto.subtle.sign("HMAC", key, enc.encode(`POST\n/${name}\n${ts}\n${bodyHash}`)));
+
+  const res = await fetch(`${env.API_BASE}/${name}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Timestamp": ts, "X-Signature": sig },
+    body,
+    redirect: "error", // never follow a redirect with a signed request
+  });
+  // Errors raised by the web server itself (e.g. 413 from LimitRequestBody) are HTML.
+  const data = await res.json().catch(() => null);
+  if (data === null || data.status === "error") {
+    throw new Error(`${res.status}: ${data?.message ?? "non-JSON response"}`);
+  }
+  return data;
+}
+```
+
+A 401 means the signature didn't verify; the message never says why. Check, in order: the
+secret matches the server's, the body sent is byte-for-byte the one hashed, `PATH` has no
+trailing slash, and the Worker clock is within 300 seconds of the server's.
+
+## Response format
 
 ```js
 // Success
@@ -24,33 +83,11 @@ Every endpoint returns JSON with a `status` field:
 { "status": "error", "message": "Human-readable description" }
 ```
 
-HTTP status codes: `200` success, `400` invalid input, `401` missing/invalid API key, `404` unknown path, `405` wrong method, `500` server error.
+HTTP status codes: `200` success, `400` invalid input, `401` bad signature, `404` unknown
+path, `405` not POST, `413` body over 64 KiB, `500` server misconfiguration or error. A
+`413` usually comes from Apache, before PHP runs, with an HTML body instead of JSON.
 
-## Authentication
-
-Optional. When the server has an API key configured, every request must include
-it in the `X-Api-Key` header; servers without a configured key accept requests
-without it.
-
-```js
-const API_KEY = "";  // set only when the server has an API key configured
-```
-
-## Common Error Handling
-
-```js
-async function apiFetch(url, options = {}) {
-  if (API_KEY) {
-    options.headers = { ...options.headers, "X-Api-Key": API_KEY };
-  }
-  const res = await fetch(url, options);
-  const data = await res.json();
-  if (data.status === "error") {
-    throw new Error(data.message);
-  }
-  return data;
-}
-```
+Every parameter is a JSON string; any other type is a 400.
 
 ---
 
@@ -59,129 +96,43 @@ async function apiFetch(url, options = {}) {
 ### List directory contents
 
 ```js
-// GET /list/?path=<directory>
-// path="" lists the root. Use "trash/" prefix to list the trash directory.
-
-const data = await apiFetch(
-  `${API_BASE}/list/?path=${encodeURIComponent(path)}`
-);
+const data = await callApi(env, "list", { path: "documents" }); // "" lists the root
 // data.list: Array<{ type: "file" | "directory", name: string }>
 // Sorted: directories first, then files (natural order)
 
-// List trash
-const trash = await apiFetch(`${API_BASE}/list/?path=trash/`);
+const trash = await callApi(env, "list", { path: "trash/" });
 ```
-
----
-
-### Upload a single file
-
-**Allowed types**: JPEG, PNG, WebP, PDF, MP4/WebM/QuickTime video, MP3/OGG/M4A/WAV audio, ZIP — **Max size**: 100 MB
-
-```js
-// POST /upload/
-// Use FormData — do NOT set Content-Type manually.
-// The browser sets it automatically with the required multipart boundary.
-
-const form = new FormData();
-form.append("path", "documents");  // target directory (empty string for root)
-form.append("file", fileInput.files[0]);
-
-const data = await apiFetch(`${API_BASE}/upload/`, {
-  method: "POST",
-  body: form,
-  // !! Do not set Content-Type here — let the browser handle it
-});
-// data.filename: string — actual filename saved on disk
-// (may differ from the original name if a collision was resolved)
-```
-
----
-
-### Batch image upload
-
-**Allowed types**: JPEG, PNG, WebP, HEIC, HEIF — **Limits**: 10 files max, 10 MB per file, 30 MB total
-
-Files are saved one by one, so if a later file is rejected (e.g. wrong type), the
-earlier files in the batch are already saved even though the response is an error.
-
-```js
-// POST /upload-images/
-// Field name must be "images[]" (with brackets) for multi-file upload.
-
-const form = new FormData();
-form.append("path", "photos");  // target directory
-
-for (const file of fileInput.files) {
-  form.append("images[]", file);  // note the [] suffix
-}
-
-const data = await apiFetch(`${API_BASE}/upload-images/`, {
-  method: "POST",
-  body: form,
-  // !! Do not set Content-Type here — let the browser handle it
-});
-// data.files: string[] — actual filenames saved on disk
-// (may differ from original names if a collision was resolved)
-```
-
----
 
 ### Rename a file or directory
 
 ```js
-// POST /rename/
 // Conflicts are NOT auto-resolved — returns 400 if newName already exists.
-
-const data = await apiFetch(`${API_BASE}/rename/`, {
-  method: "POST",
-  headers: { "Content-Type": "application/x-www-form-urlencoded" },
-  body: new URLSearchParams({
-    path: "documents",  // directory containing the item (empty string for root)
-    name: "old-name.txt",
-    newName: "new-name.txt",
-  }),
+const data = await callApi(env, "rename", {
+  path: "documents",  // directory containing the item ("" for root)
+  name: "old-name.txt",
+  newName: "new-name.txt",
 });
 // data.path: string, data.filename: string
 ```
 
----
-
 ### Delete a file or directory (move to trash)
 
-This is a **soft delete** — items are moved to the trash directory, not permanently removed.
-The API has no restore endpoint; trash can only be listed.
+This is a **soft delete** — items are moved to the trash directory, not permanently
+removed. The API has no restore endpoint; trash can only be listed.
 
 ```js
-// POST /delete/
-
-const data = await apiFetch(`${API_BASE}/delete/`, {
-  method: "POST",
-  headers: { "Content-Type": "application/x-www-form-urlencoded" },
-  body: new URLSearchParams({
-    path: "documents",  // directory containing the item (empty string for root)
-    name: "old-report.pdf",
-  }),
-});
+const data = await callApi(env, "delete", { path: "documents", name: "old-report.pdf" });
 // data.path: string, data.filename: string (name in trash, may differ if collision)
 ```
-
----
 
 ### Move a file or directory
 
 ```js
-// POST /move/
 // Filename conflicts are auto-resolved with sequential naming (e.g. "file_1.txt").
-
-const data = await apiFetch(`${API_BASE}/move/`, {
-  method: "POST",
-  headers: { "Content-Type": "application/x-www-form-urlencoded" },
-  body: new URLSearchParams({
-    path: "inbox",              // source directory (empty string for root)
-    name: "report.pdf",
-    destinationPath: "archive/2024",  // must be non-empty
-  }),
+const data = await callApi(env, "move", {
+  path: "inbox",                    // source directory ("" for root)
+  name: "report.pdf",
+  destinationPath: "archive/2024",  // must be non-empty
 });
 // data.path: string (destination), data.filename: string
 ```
@@ -190,59 +141,16 @@ const data = await apiFetch(`${API_BASE}/move/`, {
 
 ## Key Notes
 
-### Do not manually set `Content-Type` for file uploads
-
-When using `FormData`, the browser automatically sets the `Content-Type` to
-`multipart/form-data` and includes the required `boundary` parameter. If you
-set `Content-Type` manually (e.g. `"multipart/form-data"`), the boundary will
-be missing and the server will fail to parse the request body.
-
-```js
-// Correct
-fetch(url, { method: "POST", body: formData });
-
-// Broken — boundary is missing
-fetch(url, {
-  method: "POST",
-  headers: { "Content-Type": "multipart/form-data" },
-  body: formData,
-});
-```
-
-### Field name for batch upload is `images[]`
-
-The PHP server reads `$_FILES['images']` as an array. To trigger this behaviour
-in a `FormData` POST, each file must be appended under the key `"images[]"`:
-
-```js
-form.append("images[]", file1);
-form.append("images[]", file2);
-```
-
-### Upload limits
-
-| Endpoint | Per-file limit | Total limit | Max files |
-|----------|---------------|-------------|-----------|
-| `/upload/` | 100 MB | — | 1 |
-| `/upload-images/` | 10 MB | 30 MB | 10 |
-
-File types are detected from the file content, not the extension. The server's PHP
-`upload_max_filesize` / `post_max_size` must also allow these sizes; a request over
-`post_max_size` arrives with no files and fails with a "No file(s) uploaded" error.
-
 ### Collision handling differences
 
 | Endpoint | On filename conflict |
 |----------|---------------------|
-| `/upload/` | Auto-renames with sequential suffix (`file_1.jpg`) |
-| `/upload-images/` | Auto-renames with sequential suffix |
-| `/move/` | Auto-renames with sequential suffix |
-| `/delete/` | Auto-renames with sequential suffix (in trash) |
-| `/rename/` | Returns **400 error** — you must choose a different name |
+| `/move` | Auto-renames with sequential suffix (`file_1.txt`) |
+| `/delete` | Auto-renames with sequential suffix (in trash) |
+| `/rename` | Returns **400 error** — you must choose a different name |
 
 ### Extensions are lowercased on store
 
-Whenever a file is stored at a new location (`/upload/`, `/upload-images/`,
-`/move/`, `/delete/`), its extension is normalized to lowercase:
-`Photo.JPG` is saved as `Photo.jpg`. Use the `filename` / `files` field of
+Whenever a file is stored at a new location (`/move`, `/delete`), its extension is
+normalized to lowercase: `Photo.JPG` is saved as `Photo.jpg`. Use the `filename` field of
 the response to get the actual stored name.

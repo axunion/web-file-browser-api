@@ -2,16 +2,28 @@ openapi: 3.0.3
 
 info:
   title: Web File Browser API
-  version: 1.0.0
+  version: 2.0.0
   description: |
-    A secure, lightweight PHP API for file management operations.
+    File store behind a Cloudflare Worker. Only the Worker calls these
+    endpoints; see `docs/architecture.md` for the trust model and
+    `docs/api-usage.md` for a signing example.
+
+    Endpoints sit directly under the server's `PUBLIC_DIR` URL (`https://`
+    only); a trailing slash is accepted but is never part of the signed
+    `PATH`, and any other path returns 404. Every endpoint is a
+    `POST` with a JSON object body (`Content-Type: application/json`, at most
+    64 KiB) signed with the Worker secret.
 
     All endpoints return JSON. Every response includes a `status` field:
     - `"success"` — operation succeeded (HTTP 200)
-    - `"error"` — operation failed (HTTP 400, 401, 404, 405, or 500)
+    - `"error"` — operation failed (HTTP 400, 401, 404, 405, 413, or 500)
 
-    Endpoints sit directly under the server's `PUBLIC_DIR` URL; the trailing
-    slash is optional, and any other path returns 404.
+    **Request signing**: send `X-Timestamp` (Unix seconds) and `X-Signature`
+    (lowercase hex `HMAC-SHA256(worker_secret, canonical)`), where
+    `canonical = "POST\n" + PATH + "\n" + X-Timestamp + "\n" + hex(SHA-256(body))`
+    and `PATH` is `/` plus the endpoint name (e.g. `/rename`, with no trailing
+    slash or query string). Requests more than 300 seconds from server time,
+    or with a signature that doesn't match the exact body bytes, fail with 401.
 
     **Path parameter notes**:
     - `path` is always relative to the data root directory.
@@ -19,43 +31,45 @@ info:
     - Use a `trash/` prefix in `path` (list endpoint only) to reference the trash directory.
 
     **Filename normalization**: whenever a file is stored at a new location
-    (upload, upload-images, move, delete), the extension is lowercased
-    (`Photo.JPG` → `Photo.jpg`) and name conflicts are resolved with a
-    sequential `_N` suffix (`file.pdf` → `file_1.pdf`).
+    (move, delete), the extension is lowercased (`Photo.JPG` → `Photo.jpg`)
+    and name conflicts are resolved with a sequential `_N` suffix
+    (`file.pdf` → `file_1.pdf`).
 
     **Filename restrictions**: names beginning with a dot (hidden files,
     e.g. `.htaccess`) are rejected wherever a filename is supplied
-    (upload, upload-images, rename, move, delete).
+    (rename, move, delete).
 
-    **Authentication**: optional. When the server has an API key configured,
-    every request must send it in the `X-Api-Key` header; otherwise requests
-    fail with HTTP 401. Servers without a configured key accept
-    unauthenticated requests.
+    **Uploads and downloads** are not part of this version; they return as
+    signed URLs (`GET /file`, `POST /upload`) in phase 3 of
+    `docs/architecture.md`.
 
 security:
-  - apiKey: []
-  - {}
+  - workerSignature: []
+    workerTimestamp: []
 
 paths:
-  /list/:
-    get:
+  /list:
+    post:
       summary: List directory contents
       description: |
         Returns the contents of a directory, sorted with directories first then
         files (natural, case-insensitive order). Symlinks are excluded.
 
-        Pass `path=trash/` or `path=trash/subdir` to list the trash directory.
-      parameters:
-        - name: path
-          in: query
-          required: false
-          schema:
-            type: string
-            default: ""
-          description: >
-            Relative path of the directory to list. Empty string lists the root
-            data directory. Prefix with `trash/` to list the trash directory.
-          example: "documents"
+        Pass `path` = `trash/` or `trash/subdir` to list the trash directory.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                path:
+                  type: string
+                  default: ""
+                  description: >
+                    Relative path of the directory to list. Empty string lists the root
+                    data directory. Prefix with `trash/` to list the trash directory.
+                  example: "documents"
       responses:
         "200":
           description: Directory contents
@@ -85,145 +99,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
 
-  /upload/:
-    post:
-      summary: Upload a single file
-      description: |
-        Uploads a single file (image, PDF, video, audio, or zip archive) to the specified directory.
-
-        If the uploaded filename already exists at the destination, a sequential
-        suffix is appended automatically (e.g. `file_1.pdf`).
-
-        **Limits**: 100 MB maximum file size.
-        **Allowed types**: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`,
-        `video/mp4`, `video/webm`, `video/quicktime`, `application/zip`,
-        `audio/mpeg`, `audio/ogg`, `audio/mp4`, `audio/x-m4a`, `audio/wav`, `audio/x-wav`.
-        MIME type is verified by content analysis — file extension is not trusted.
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required:
-                - file
-              properties:
-                path:
-                  type: string
-                  default: ""
-                  description: Target directory (relative to data root). Empty string for root.
-                  example: "documents"
-                file:
-                  type: string
-                  format: binary
-                  description: The file to upload.
-      responses:
-        "200":
-          description: File uploaded successfully
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/StatusSuccess"
-                  - type: object
-                    required:
-                      - filename
-                    properties:
-                      filename:
-                        type: string
-                        description: >
-                          Final filename as stored on disk (basename only). May differ
-                          from the original name if sequential naming was applied.
-              example:
-                status: success
-                filename: report.pdf
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "405":
-          $ref: "#/components/responses/MethodNotAllowed"
-
-  /upload-images/:
-    post:
-      summary: Batch image upload
-      description: |
-        Uploads multiple image files (JPEG, PNG, WebP, HEIC, or HEIF) to the specified directory.
-
-        If any uploaded filename already exists at the destination, a sequential
-        suffix is appended automatically. The response returns the final filenames
-        as stored on disk (which may differ from the original names).
-
-        **Note**: Validation failures on individual files do not roll back files
-        already uploaded in the same request.
-
-        **Limits**:
-        - Maximum 10 files per request
-        - Maximum 10 MB per file
-        - Maximum 30 MB total per request
-
-        **Allowed types**: `image/jpeg`, `image/png`, `image/webp`, `image/heic`, `image/heif`.
-        MIME type is verified by content analysis — file extension is not trusted.
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required:
-                - images
-              properties:
-                path:
-                  type: string
-                  default: ""
-                  description: Target directory (relative to data root). Empty string for root.
-                  example: "photos/2024"
-                images:
-                  type: array
-                  items:
-                    type: string
-                    format: binary
-                  description: >
-                    Array of image files. Use field name `images[]` in the form
-                    submission.
-            encoding:
-              images:
-                style: form
-                explode: true
-      responses:
-        "200":
-          description: Images uploaded successfully
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/StatusSuccess"
-                  - type: object
-                    required:
-                      - files
-                    properties:
-                      files:
-                        type: array
-                        items:
-                          type: string
-                        description: >
-                          Final filenames as stored on disk (basenames only). May differ
-                          from original names if sequential naming was applied.
-              example:
-                status: success
-                files:
-                  - photo1.jpg
-                  - photo2.jpg
-                  - photo2_1.jpg
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "405":
-          $ref: "#/components/responses/MethodNotAllowed"
-
-  /rename/:
+  /rename:
     post:
       summary: Rename a file or directory
       description: |
@@ -239,7 +118,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/x-www-form-urlencoded:
+          application/json:
             schema:
               type: object
               required:
@@ -276,14 +155,16 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
 
-  /delete/:
+  /delete:
     post:
       summary: Move a file or directory to trash (soft delete)
       description: |
         Moves a file or directory to the trash directory. This is a **soft
         delete** — the item is not permanently removed. There is no restore
-        endpoint; trash can only be listed via `/list/`.
+        endpoint; trash can only be listed via `/list`.
 
         If an item with the same name already exists in trash, a sequential suffix
         is appended automatically (e.g. `file_1.txt`). The `filename` field in
@@ -291,7 +172,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/x-www-form-urlencoded:
+          application/json:
             schema:
               type: object
               required:
@@ -323,8 +204,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
 
-  /move/:
+  /move:
     post:
       summary: Move a file or directory to a different location
       description: |
@@ -340,7 +223,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/x-www-form-urlencoded:
+          application/json:
             schema:
               type: object
               required:
@@ -377,15 +260,23 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
 
 components:
   securitySchemes:
-    apiKey:
+    workerSignature:
       type: apiKey
       in: header
-      name: X-Api-Key
+      name: X-Signature
       description: >
-        Required only when the server has an API key configured.
+        Lowercase hex HMAC-SHA256 of the canonical request string with the
+        Worker secret (see the API description).
+    workerTimestamp:
+      type: apiKey
+      in: header
+      name: X-Timestamp
+      description: Unix time in seconds; must be within 300 seconds of server time.
 
   schemas:
     StatusSuccess:
@@ -457,14 +348,14 @@ components:
     BadRequest:
       description: |
         Invalid input. Possible causes:
+        - Body is not a JSON object, or `Content-Type` is not `application/json`
+        - A parameter is not a string
         - Path traversal attempt (e.g. `../`)
         - Null byte in a parameter
         - Required parameter is empty or missing
         - Source file/directory does not exist
         - Target directory does not exist or is not writable
-        - Invalid or disallowed file type (upload endpoints)
-        - File size exceeds the limit (upload endpoints)
-        - Filename conflict — only for `/rename/` (other endpoints auto-resolve)
+        - Filename conflict — only for `/rename` (other endpoints auto-resolve)
       content:
         application/json:
           schema:
@@ -472,18 +363,18 @@ components:
 
     Unauthorized:
       description: >
-        Missing or invalid `X-Api-Key` header. Only returned when the server
-        has an API key configured.
+        Missing, malformed, expired, or mismatched signature. The message is
+        always `Unauthorized.` and doesn't say which check failed.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
 
     MethodNotAllowed:
-      description: HTTP method not allowed for this endpoint.
+      description: Any method other than POST.
       headers:
         Allow:
-          description: Comma-separated list of allowed methods.
+          description: Always `POST`.
           schema:
             type: string
           example: "POST"
@@ -491,3 +382,16 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+
+    PayloadTooLarge:
+      description: >
+        Request body larger than 64 KiB. On Apache, `public/.htaccess`
+        (`LimitRequestBody`) refuses it before PHP runs, so the body is the
+        web server's HTML error page rather than an `ErrorResponse`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+        text/html:
+          schema:
+            type: string

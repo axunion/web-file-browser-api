@@ -108,9 +108,9 @@ assertException(
 );
 
 // Note: checkIsUploaded, checkFileSize, and checkMimeType in validate() require
-// a real HTTP-uploaded file (is_uploaded_file check). These paths are covered
-// by the API integration tests in test-api/upload.test.php and
-// test-api/upload-images.test.php.
+// a real HTTP-uploaded file (is_uploaded_file check), so only API tests can
+// cover them, and no endpoint uploads until phase 3 of docs/architecture.md:
+// these paths are untested until then.
 
 echo "PASS: UploadValidator constructor accepts parameters\n";
 echo "All UploadValidator tests passed.\n";

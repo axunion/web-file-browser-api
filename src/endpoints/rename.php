@@ -2,12 +2,10 @@
 
 declare(strict_types=1);
 
-validateMethod(['POST']);
-
 try {
-    $subPath     = getInput(INPUT_POST, 'path', '');
-    $currentName = getInput(INPUT_POST, 'name', '');
-    $newName     = getInput(INPUT_POST, 'newName', '');
+    $subPath     = jsonInput('path');
+    $currentName = jsonInput('name');
+    $newName     = jsonInput('newName');
 
     if ($currentName === '') {
         throw new ValidationException('Current file name is required.');

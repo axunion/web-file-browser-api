@@ -10,7 +10,7 @@ require_once __DIR__ . '/../src/router.php';
 
 // Served from the document root
 assertEquals('list', routeName('/list', '/index.php'), 'routeName: endpoint without trailing slash');
-assertEquals('upload-images', routeName('/upload-images/', '/index.php'), 'routeName: endpoint with trailing slash');
+assertEquals('rename', routeName('/rename/', '/index.php'), 'routeName: endpoint with trailing slash');
 assertEquals('list', routeName('/list/?path=a%2Fb', '/index.php'), 'routeName: query string ignored');
 assertEquals(null, routeName('/', '/index.php'), 'routeName: root is not an endpoint');
 assertEquals(null, routeName('/index.php', '/index.php'), 'routeName: front controller is not an endpoint');

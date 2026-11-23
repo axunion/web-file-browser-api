@@ -1,9 +1,8 @@
 # Architecture
 
-Status: phase 1 (layout) is implemented; phases 2 and 3 are not. Until they are, the
-code still uses the API-key model and endpoints described in `README.md`; this document
-is the target the next changes move to.
-Backward compatibility with the current endpoints is not a goal.
+Status: phases 1 (layout) and 2 (request signing) are implemented; phase 3 is not.
+Until it is, the API has no upload or download endpoints. Backward compatibility with
+the earlier endpoints is not a goal.
 
 ## Context
 
@@ -109,14 +108,26 @@ Headers:
 canonical = METHOD + "\n" + PATH + "\n" + TIMESTAMP + "\n" + hex(SHA-256(body))
 ```
 
-`PATH` is the request path relative to the API base, starting with `/` and without a
-query string (e.g. `/rename`). `body` is the exact bytes sent.
+`PATH` is `/` plus the endpoint name, without a trailing slash or query string (e.g.
+`/rename`), whether or not the request URL ends in a slash. `body` is the exact bytes
+sent, at most 64 KiB: larger bodies get 413 before the signature is checked, and
+`public/.htaccess` (`LimitRequestBody`) refuses them before PHP reads them.
 
 The API rejects with 401, without saying which check failed, when the timestamp is more
-than 300 seconds from server time or the signature doesn't match (`hash_equals`). Replay
-inside that window is accepted: it needs the TLS traffic between Cloudflare and the
-host, and every management operation is either read-only or fails on repeat (the source
-no longer exists).
+than 300 seconds from server time or the signature doesn't match (`hash_equals`).
+
+Replay inside that window is accepted, and it can do harm: replaying a rename after it
+was undone renames again, and replaying a move or delete acts on a new file that took
+the old name. It is accepted because a replay needs a signed request, which only
+travels inside TLS between the Worker and the host. That holds only if:
+
+- the Worker calls `https://` and refuses redirects, so nothing is ever sent in
+  cleartext (`.htaccess` would redirect an `http://` request, after the body has
+  already gone out);
+- every deployment (production, staging) has its own `worker_secret`, because the
+  signature does not cover the host.
+
+If either can't be guaranteed, add a nonce store like the upload one.
 
 ## Signed URLs (browser → API)
 
@@ -189,6 +200,7 @@ async function callApi(env, path, payload) {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Timestamp": ts, "X-Signature": sig },
     body,
+    redirect: "error",
   });
   return res.json();
 }
@@ -211,5 +223,7 @@ Security Guidelines in `CLAUDE.md` as it changes them, and ships with tests.
    `config.php`, deploy workflow, and a router for the test server.
 2. **Request signing**: management endpoints on JSON bodies behind the Worker signature;
    remove the API key and the general CORS headers; fail closed on missing secrets.
-3. **Signed URLs**: `GET /file` with Range, and `POST /upload` with single-use nonces
-   replacing both current upload endpoints.
+3. **Signed URLs**: `GET /file` with Range, and `POST /upload` with single-use nonces,
+   bringing uploads back. `public/.htaccess` caps every request body at 64 KiB
+   (`LimitRequestBody`), so `/upload` needs its own, higher limit there; the built-in
+   test server ignores `.htaccess`, so only an Apache check catches a miss.

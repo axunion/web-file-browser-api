@@ -7,4 +7,7 @@ declare(strict_types=1);
 return [
     'data_dir'  => __DIR__ . '/storage/data',
     'trash_dir' => __DIR__ . '/storage/trash',
+    // Test-only values; never use these anywhere else.
+    'worker_secret' => 'test-worker-secret-0123456789abcdef',
+    'url_secret'    => 'test-url-secret-0123456789abcdefgh',
 ];

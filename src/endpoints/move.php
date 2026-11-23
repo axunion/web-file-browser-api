@@ -2,12 +2,10 @@
 
 declare(strict_types=1);
 
-validateMethod(['POST']);
-
 try {
-    $subPath         = getInput(INPUT_POST, 'path', '');
-    $fileName        = getInput(INPUT_POST, 'name', '');
-    $destinationPath = getInput(INPUT_POST, 'destinationPath', '');
+    $subPath         = jsonInput('path');
+    $fileName        = jsonInput('name');
+    $destinationPath = jsonInput('destinationPath');
 
     if ($fileName === '') {
         throw new ValidationException('File name is required.');

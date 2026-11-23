@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 // Endpoint names map to src/endpoints/{name}.php. Only names in this list are
 // ever included, so no part of the request reaches the include path.
-const ROUTES = ['list', 'upload', 'upload-images', 'rename', 'move', 'delete'];
+const ROUTES = ['list', 'rename', 'move', 'delete'];
 
 /**
  * Resolve the endpoint name for a request, relative to the directory the front
@@ -42,6 +42,31 @@ function dispatchRequest(): void
 
     if ($name === null) {
         sendError('Not found.', 404);
+    }
+
+    // Every endpoint is a Worker-signed JSON POST; nothing below runs unsigned.
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        header('Allow: POST');
+        sendError('Method not allowed.', 405);
+    }
+
+    $declaredLength = $_SERVER['CONTENT_LENGTH'] ?? '';
+
+    if ((is_numeric($declaredLength) && (int) $declaredLength > MAX_JSON_BODY) || strlen(requestBody()) > MAX_JSON_BODY) {
+        sendError('Request body too large.', 413);
+    }
+
+    $valid = isRequestSignatureValid(
+        (string) configValue('worker_secret'),
+        '/' . $name,
+        is_string($_SERVER['HTTP_X_TIMESTAMP'] ?? null) ? $_SERVER['HTTP_X_TIMESTAMP'] : '',
+        is_string($_SERVER['HTTP_X_SIGNATURE'] ?? null) ? $_SERVER['HTTP_X_SIGNATURE'] : '',
+        requestBody(),
+        time()
+    );
+
+    if (!$valid) {
+        sendError('Unauthorized.', 401);
     }
 
     require __DIR__ . '/endpoints/' . $name . '.php';

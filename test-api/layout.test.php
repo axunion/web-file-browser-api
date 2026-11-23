@@ -15,14 +15,14 @@ echo "Testing front controller and storage configuration...\n";
 
 // Test 1: Trailing slash is optional
 echo "  - Route without trailing slash... ";
-$response = ApiTestHelpers::get('/list', ['path' => '']);
+$response = ApiTestHelpers::signedPost('/list', ['path' => '']);
 ApiTestHelpers::assertSuccess($response, 'Endpoint reachable without trailing slash');
 echo "OK\n";
 
 // Test 2: Unknown paths and files beside the front controller are 404 JSON
 echo "  - Reject paths that are not endpoints... ";
 foreach (['/', '/nope', '/list/extra', '/index.php', '/app-path.php', '/data/directory/.gitkeep', '/src/bootstrap.php'] as $path) {
-    $response = ApiTestHelpers::get($path);
+    $response = ApiTestHelpers::request('POST', $path);
     ApiTestHelpers::assertError($response, 404, "Not an endpoint ({$path})");
 }
 echo "OK\n";
@@ -47,7 +47,7 @@ foreach ($badConfigs as $label => $expr) {
 
     try {
         ApiTestHelpers::setBaseUrl('http://' . SERVER_HOST . ':' . LAYOUT_SERVER_PORT);
-        $response = ApiTestHelpers::get('/list/', ['path' => '']);
+        $response = ApiTestHelpers::signedPost('/list/', ['path' => '']);
         ApiTestHelpers::assertError($response, 500, "Rejected: {$label}");
         ApiTestHelpers::assertTrue(
             !str_contains($response['body'], 'nonexistent') && !str_contains($response['body'], 'storage'),

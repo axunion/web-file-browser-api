@@ -16,6 +16,8 @@ require_once __DIR__ . '/DirectoryScanner.php';
 require_once __DIR__ . '/FileOperations.php';
 require_once __DIR__ . '/UploadValidator.php';
 
+const MIN_SECRET_LENGTH = 32;
+
 // Settings come from APP_DIR/config.php (APP_DIR is the parent of src/). Under
 // the built-in test server only, the APP_CONFIG environment variable names
 // another file, so API tests use their own storage; on a real server it is
@@ -60,68 +62,49 @@ if (!defined('TESTING_MODE')) {
 
     define('API_DATA_DIR', rtrim($dataDir, '/\\'));
     define('API_TRASH_DIR', rtrim($trashDir, '/\\'));
-}
 
-// Constant-time API key comparison
-function isApiKeyValid(string $configuredKey, ?string $providedKey): bool
-{
-    return $providedKey !== null && hash_equals($configuredKey, $providedKey);
-}
+    // Both secrets are required even before they are all in use, and must
+    // differ so that a leaked URL key cannot forge management requests.
+    $workerSecret = configValue('worker_secret');
+    $urlSecret = configValue('url_secret');
 
-// Require a valid X-Api-Key header when a key is configured.
-// The API_KEY environment variable (used by tests/CI) takes precedence over
-// config.php; an empty env value falls through to the config file.
-// No configured key means authentication is disabled.
-function requireApiKey(): void
-{
-    $envKey = getenv('API_KEY');
-    $configured = ($envKey !== false && $envKey !== '') ? $envKey : configValue('api_key');
-
-    if ($configured === null) {
-        return;
-    }
-
-    $provided = $_SERVER['HTTP_X_API_KEY'] ?? null;
-
-    if (!is_string($provided) || !isApiKeyValid($configured, $provided)) {
-        sendError('Invalid or missing API key.', 401);
+    if (
+        $workerSecret === null || $urlSecret === null
+        || strlen($workerSecret) < MIN_SECRET_LENGTH || strlen($urlSecret) < MIN_SECRET_LENGTH
+        || hash_equals($workerSecret, $urlSecret)
+    ) {
+        error_log('API configuration error: worker_secret and url_secret must be distinct and at least '
+            . MIN_SECRET_LENGTH . ' characters.');
+        sendError('Server configuration error.', 500);
     }
 }
 
-// CORS handling (skip in test mode)
-function handleCors(): void
-{
-    if (!Config::ENABLE_CORS) {
-        return;
-    }
+const SIGNATURE_MAX_SKEW = 300;
 
-    $origin = configValue('cors_allowed_origin') ?? Config::CORS_ALLOWED_ORIGIN;
-
-    header('Access-Control-Allow-Origin: ' . $origin);
-    if ($origin !== '*') {
-        header('Vary: Origin');
-    }
-    header('Access-Control-Allow-Methods: ' . Config::CORS_ALLOWED_METHODS);
-    header('Access-Control-Allow-Headers: ' . Config::CORS_ALLOWED_HEADERS);
-    header('Access-Control-Max-Age: ' . Config::CORS_MAX_AGE);
-
-    // Handle preflight OPTIONS request
-    if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-        http_response_code(204);
-        exit;
-    }
-}
-
-// HTTP method validation
 /**
- * @param list<string> $allowedMethods
+ * Check a Worker request signature (docs/architecture.md, "Request signing").
+ * Every input is part of the HMAC, so none of them can be altered; the result
+ * deliberately doesn't say which check failed.
  */
-function validateMethod(array $allowedMethods): void
-{
-    if (!in_array($_SERVER['REQUEST_METHOD'], $allowedMethods, true)) {
-        header('Allow: ' . implode(', ', $allowedMethods));
-        sendError('Method not allowed.', 405);
+function isRequestSignatureValid(
+    string $secret,
+    string $path,
+    string $timestamp,
+    string $signature,
+    string $body,
+    int $now
+): bool {
+    if (preg_match('/^[0-9]{1,12}\z/', $timestamp) !== 1 || preg_match('/^[0-9a-f]{64}\z/', $signature) !== 1) {
+        return false;
     }
+
+    if (abs($now - (int) $timestamp) > SIGNATURE_MAX_SKEW) {
+        return false;
+    }
+
+    $canonical = "POST\n" . $path . "\n" . $timestamp . "\n" . hash('sha256', $body);
+
+    return hash_equals(hash_hmac('sha256', $canonical, $secret), $signature);
 }
 
 // Path resolution (data directory only)
@@ -143,20 +126,60 @@ function resolvePathWithTrash(string $userPath): string
     return resolvePath($userPath);
 }
 
-// Safe input retrieval
-/**
- * @param INPUT_GET|INPUT_POST $type
- */
-function getInput(int $type, string $key, string $default = ''): string
-{
-    $value = filter_input($type, $key, FILTER_UNSAFE_RAW);
+const MAX_JSON_BODY = 65536;
 
-    // filter_input() returns false for non-scalar values (e.g. array parameters)
-    if ($value === false) {
+// The raw request body, read once (at most MAX_JSON_BODY + 1 bytes, so the
+// caller can tell an oversized body apart). Signature checks and JSON parsing
+// must both see these exact bytes.
+function requestBody(): string
+{
+    static $body = null;
+
+    if ($body === null) {
+        $read = file_get_contents('php://input', false, null, 0, MAX_JSON_BODY + 1);
+        $body = $read === false ? '' : $read;
+    }
+
+    return $body;
+}
+
+// A string parameter from the JSON object body of a management request. An
+// absent key reads as ''; any present non-string value, null included, is a 400.
+function jsonInput(string $key): string
+{
+    static $input = null;
+
+    if ($input === null) {
+        $contentType = is_string($_SERVER['CONTENT_TYPE'] ?? null) ? $_SERVER['CONTENT_TYPE'] : '';
+
+        if (preg_match('#^application/json\s*(;|$)#i', $contentType) !== 1) {
+            throw new ValidationException('Content-Type must be application/json.');
+        }
+
+        try {
+            $decoded = json_decode(requestBody(), false, 8, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new ValidationException('Request body is not valid JSON.');
+        }
+
+        if (!$decoded instanceof stdClass) {
+            throw new ValidationException('Request body must be a JSON object.');
+        }
+
+        $input = get_object_vars($decoded);
+    }
+
+    if (!array_key_exists($key, $input)) {
+        return '';
+    }
+
+    $value = $input[$key];
+
+    if (!is_string($value)) {
         throw new ValidationException("Invalid value for parameter '{$key}'.");
     }
 
-    return $value ?? $default;
+    return $value;
 }
 
 // JSON response helpers
@@ -167,6 +190,9 @@ function sendSuccess(array $data = [], int $code = 200): void
 {
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
     echo json_encode(
         array_merge(['status' => 'success'], $data),
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
@@ -178,6 +204,9 @@ function sendError(string $message, int $code = 400): never
 {
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
     echo json_encode(
         ['status' => 'error', 'message' => $message],
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
@@ -206,12 +235,4 @@ function handleError(Throwable $e): void
 
     // Unexpected errors (500 Internal Server Error)
     sendError('An unexpected error occurred.', 500);
-}
-
-// Initialize CORS handling and authentication (skip in test mode).
-// Order matters: handleCors() exits early for OPTIONS, keeping CORS
-// preflight requests unauthenticated.
-if (!defined('TESTING_MODE')) {
-    handleCors();
-    requireApiKey();
 }

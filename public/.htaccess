@@ -1,6 +1,14 @@
 DirectoryIndex index.php
 Options -Indexes
 
+# Management requests are JSON of at most 64 KiB (MAX_JSON_BODY); refusing
+# larger bodies here keeps PHP from buffering or parsing them at all.
+LimitRequestBody 65536
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+</IfModule>
+
 #
 # Compress
 #

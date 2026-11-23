@@ -1,0 +1,214 @@
+# Architecture
+
+Status: agreed design, not yet implemented. The current code still uses the API-key
+model described in `README.md`; this document is the target the next changes move to.
+Backward compatibility with the current endpoints is not a goal.
+
+## Context
+
+This API is the file store behind one feature of a separate app. That app runs on
+Cloudflare Workers and handles user sign-in (LINE Login) and all authorization: it
+decides who may use the feature. This API runs on shared rental hosting (Apache, PHP,
+FTP deploy) and trusts nothing but requests and URLs signed with secrets it shares with
+the Worker. All users of the feature share one file space.
+
+```
+Browser ──LINE Login──▶ Cloudflare Worker (who may do what)
+   │                         │ signed server-to-server requests
+   │                         ▼
+   └── signed URLs ──▶ This API on rental hosting (verify signature, execute)
+```
+
+Why this split:
+
+- The browser never holds a credential for this API, so XSS in the app cannot leak one,
+  and there is no login, session, or rate-limit state to run here.
+- File bytes go directly between browser and rental server through short-lived signed
+  URLs, so the Worker carries no large bodies (Workers on the Free/Pro plans cap request
+  bodies at 100 MB) and does no streaming.
+- Worker egress IPs are not fixed, so IP allowlisting is impossible; the signature is
+  the only gate, and it fails closed.
+
+## Server layout
+
+```
+APP_DIR/                  outside the document root
+  src/
+  config.php              secrets and storage paths (not in git, not deployed)
+  storage/
+    data/                 user files
+    trash/                soft-deleted files
+    nonces/               used upload nonces
+PUBLIC_DIR/               document root (or a subdirectory of it)
+  index.php               the only PHP entry point; loads APP_DIR and routes
+  app-path.php            generated at deploy: returns APP_DIR relative to index.php
+  .htaccess               routes every request to index.php
+```
+
+- Nothing a user uploads is reachable by URL; every byte is served by PHP after a
+  signature check. This removes the need for `.htaccess` rules that stop uploads from
+  executing, and for denying `src/` over HTTP.
+- Storage paths come from `config.php`. The API never searches the filesystem for them
+  and never creates them; a missing directory is a configuration error (HTTP 500).
+- Deploy uploads `src/` to `APP_DIR/src/` and `public/` to `PUBLIC_DIR`, and writes
+  `app-path.php` from a repository secret. `config.php` and `storage/` are placed on the
+  server by hand once.
+
+### `config.php`
+
+```php
+<?php
+
+declare(strict_types=1);
+
+return [
+    'data_dir'        => __DIR__ . '/storage/data',
+    'trash_dir'       => __DIR__ . '/storage/trash',
+    'nonce_dir'       => __DIR__ . '/storage/nonces',
+    'worker_secret'   => '...', // signs Worker -> API requests
+    'url_secret'      => '...', // signs browser-facing URLs
+    'upload_origin'   => 'https://app.example.com', // CORS origin for /upload
+];
+```
+
+Each secret is at least 32 random bytes, encoded as a string, and the two are distinct
+so that a leaked URL key cannot forge management requests. If either secret is missing
+or shorter than 32 characters, every request fails with 500 and nothing is executed.
+
+## Endpoints
+
+| Endpoint | Caller | Auth | Purpose |
+|---|---|---|---|
+| `POST /list` | Worker | request signature | list a directory (or `trash/…`) |
+| `POST /rename` | Worker | request signature | rename in place; conflict is an error |
+| `POST /move` | Worker | request signature | move; conflicts get a `_N` suffix |
+| `POST /delete` | Worker | request signature | move to trash; conflicts get a `_N` suffix |
+| `GET /file` | browser | signed URL | download or display one file |
+| `POST /upload` | browser | signed URL | upload one file |
+
+Management endpoints take a JSON body (`Content-Type: application/json`) and return JSON.
+They send no CORS headers, so a browser cannot read their responses even with a valid
+signature.
+
+One upload endpoint replaces `/upload` and `/upload-images`: a batch is several signed
+URLs, one per file, uploaded in parallel. The MIME allowlist is the union of the current
+two lists; the Worker narrows it per URL if it needs to (see `types` below).
+
+Path rules, filename validation, `finfo` MIME checks, extension lowercasing, and
+sequential naming are unchanged from the current implementation.
+
+## Request signing (Worker → API)
+
+Headers:
+
+- `X-Timestamp`: Unix time in seconds.
+- `X-Signature`: lowercase hex `HMAC-SHA256(worker_secret, canonical)`.
+
+```
+canonical = METHOD + "\n" + PATH + "\n" + TIMESTAMP + "\n" + hex(SHA-256(body))
+```
+
+`PATH` is the request path relative to the API base, starting with `/` and without a
+query string (e.g. `/rename`). `body` is the exact bytes sent.
+
+The API rejects with 401, without saying which check failed, when the timestamp is more
+than 300 seconds from server time or the signature doesn't match (`hash_equals`). Replay
+inside that window is accepted: it needs the TLS traffic between Cloudflare and the
+host, and every management operation is either read-only or fails on repeat (the source
+no longer exists).
+
+## Signed URLs (browser → API)
+
+`sig` is lowercase hex `HMAC-SHA256(url_secret, canonical)`, and every other parameter
+is part of the canonical string, so none can be changed. `path` is compared in its
+decoded UTF-8 form.
+
+**Download** — `GET /file?path=<path>&exp=<unix>&sig=<hex>`
+
+```
+canonical = "GET\n/file\n" + path + "\n" + exp
+```
+
+- `exp` must be in the future and at most 24 hours ahead; the Worker typically issues
+  1 hour, long enough to play a video through.
+- `path` may start with `trash/`, as in `/list`.
+- Supports `Range` (206) for media seeking.
+- Response headers: `Content-Type` from `finfo`, `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: sandbox; default-src 'none'`,
+  `Cache-Control: private, max-age=<seconds until exp>`, and `Content-Disposition`
+  `inline` for image, video, audio, and PDF, `attachment` for everything else.
+
+**Upload** — `POST /upload?path=<dir>&exp=<unix>&nonce=<hex>&max=<bytes>&types=<list>&sig=<hex>`
+
+```
+canonical = "POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + "\n" + types
+```
+
+- `path` is the target directory. The body is `multipart/form-data` with one `file`
+  field, so the browser sends it as a simple request without a preflight.
+- `exp` is at most 15 minutes ahead. `nonce` is at least 16 random bytes in hex.
+- `max` caps the size below the server limit (100 MB); `types` is a comma-separated
+  subset of the allowlist, or empty for the whole allowlist.
+- The nonce is single-use: the API claims it by creating
+  `nonce_dir/<sha256(nonce)>` with exclusive create before accepting the file, and
+  deletes claim files older than 15 minutes as it goes.
+- Responses carry `Access-Control-Allow-Origin: <upload_origin>` and `Vary: Origin` so
+  the app can read the stored filename.
+
+## Responses and errors
+
+Every response sets `X-Content-Type-Options: nosniff`; JSON responses also set
+`Cache-Control: no-store` and `Content-Security-Policy: default-src 'none';
+frame-ancestors 'none'`. Status codes: 200/206 success, 400 invalid input, 401 bad or
+expired signature, 404 file not found (`/file` only), 405 wrong method, 413 file too
+large, 500 configuration or unexpected error. Error messages never contain filesystem
+paths.
+
+## Worker-side example
+
+```js
+const enc = new TextEncoder();
+const hex = (buf) =>
+  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function hmacHex(secret, message) {
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  return hex(await crypto.subtle.sign("HMAC", key, enc.encode(message)));
+}
+
+// Worker -> API
+async function callApi(env, path, payload) {
+  const body = JSON.stringify(payload);
+  const ts = Math.floor(Date.now() / 1000).toString();
+  const bodyHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(body)));
+  const sig = await hmacHex(env.WORKER_SECRET, `POST\n${path}\n${ts}\n${bodyHash}`);
+  const res = await fetch(env.API_BASE + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Timestamp": ts, "X-Signature": sig },
+    body,
+  });
+  return res.json();
+}
+
+// URL handed to the browser for <img>/<video>
+async function fileUrl(env, path, ttlSeconds = 3600) {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const sig = await hmacHex(env.URL_SECRET, `GET\n/file\n${path}\n${exp}`);
+  const q = new URLSearchParams({ path, exp: String(exp), sig });
+  return `${env.API_BASE}/file?${q}`;
+}
+```
+
+## Implementation phases
+
+Each phase updates `docs/openapi.yaml`, `docs/api-usage.md`, `README.md`, and the
+Security Guidelines in `CLAUDE.md` as it changes them, and ships with tests.
+
+1. **Layout**: front controller, `app-path.php`, explicit storage paths from
+   `config.php`, deploy workflow, and a router for the test server.
+2. **Request signing**: management endpoints on JSON bodies behind the Worker signature;
+   remove the API key and the general CORS headers; fail closed on missing secrets.
+3. **Signed URLs**: `GET /file` with Range, and `POST /upload` with single-use nonces
+   replacing both current upload endpoints.

@@ -40,16 +40,17 @@ confirm one change; keep a regression test only for a flow with evidence it can 
 ## Subagents
 
 `.claude/agents/` defines `reviewer` (conventions and correctness), `security-reviewer`
-(the Security Guidelines above), and `tester` (runs the `test` skill; edits test files
-only). All are read-only or test-only. Use the built-in `Explore` for codebase lookup;
+(attacker's perspective, against the Security Guidelines and `docs/architecture.md`),
+and `tester` (runs the `test` skill; edits test files only). All are read-only or
+test-only. Use the built-in `Explore` for codebase lookup;
 there is no `researcher`, since the project uses no third-party runtime library.
 Nearly every real change touches the risk areas — `src/` and `public/api/`.
 
 - **Trivial** (typos, one-liners, doc/config tweaks): implement directly, no agents.
 - **Contained** (self-contained change in one area): optionally run `Explore` first to
   confirm a convention, implement directly, then run `reviewer` and `tester` in
-  parallel without asking — plus `security-reviewer` when `src/` or `public/api/` is
-  touched.
+  parallel without asking — plus `security-reviewer` when `src/`, `public/`, or
+  `.github/workflows/` is touched.
 - **Large, ambiguous, or high-risk**: propose `/goal` to the user instead of starting,
   with a condition naming the agents, e.g. "implement X; done when reviewer and
   security-reviewer report no findings and tester passes" — the evaluator only checks

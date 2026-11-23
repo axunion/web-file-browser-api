@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews a pending diff against this project's CLAUDE.md conventions and general correctness. Use proactively after any non-trivial implementation change, before it is considered done, in parallel with tester (and security-reviewer when src/ or public/api/ is touched). Read-only — inspects the diff and code, never edits.
+description: Reviews a pending diff against this project's CLAUDE.md conventions and general correctness. Use proactively after any non-trivial implementation change, before it is considered done, in parallel with tester (and security-reviewer when src/, public/, or .github/workflows/ is touched). Read-only — inspects the diff and code, never edits.
 tools: Read, Bash, Grep, Glob
 model: opus
 effort: high

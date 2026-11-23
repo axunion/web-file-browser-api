@@ -8,7 +8,7 @@ info:
 
     All endpoints return JSON. Every response includes a `status` field:
     - `"success"` — operation succeeded (HTTP 200)
-    - `"error"` — operation failed (HTTP 400, 405, or 500)
+    - `"error"` — operation failed (HTTP 400, 401, 405, or 500)
 
     **Path parameter notes**:
     - `path` is always relative to the data root directory.
@@ -24,10 +24,10 @@ info:
     e.g. `.htaccess`) are rejected wherever a filename is supplied
     (upload, upload-images, rename, move, delete).
 
-    **Authentication**: optional. When the server has an API key configured
-    (via `src/config.local.php`), every request must send it in the
-    `X-Api-Key` header; otherwise requests fail with HTTP 401. Servers
-    without a configured key accept unauthenticated requests.
+    **Authentication**: optional. When the server has an API key configured,
+    every request must send it in the `X-Api-Key` header; otherwise requests
+    fail with HTTP 401. Servers without a configured key accept
+    unauthenticated requests.
 
 security:
   - apiKey: []
@@ -382,8 +382,7 @@ components:
       in: header
       name: X-Api-Key
       description: >
-        Required only when the server has an API key configured in
-        `src/config.local.php`.
+        Required only when the server has an API key configured.
 
   schemas:
     StatusSuccess:

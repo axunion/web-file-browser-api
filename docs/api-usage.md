@@ -28,9 +28,9 @@ HTTP status codes: `200` success, `400` invalid input, `401` missing/invalid API
 
 ## Authentication
 
-Optional. When the server has an API key configured (in `src/config.local.php`),
-every request must include it in the `X-Api-Key` header; servers without a
-configured key accept requests without it.
+Optional. When the server has an API key configured, every request must include
+it in the `X-Api-Key` header; servers without a configured key accept requests
+without it.
 
 ```js
 const API_KEY = "";  // set only when the server has an API key configured

@@ -13,7 +13,8 @@ exception-to-status mapping), and any `public/api/*/index.php` (endpoint pattern
 - Validate filenames with `PathSecurity::validateFileName()` before any create/rename
 - Verify MIME types via `finfo` (content analysis) — never trust file extensions
 - Verify uploads with `is_uploaded_file()` before moving
-- Never access `$_GET`, `$_POST`, `$_FILES` directly in endpoints — use `getInput()`
+- Never access `$_GET`, `$_POST` directly in endpoints — use `getInput()`; pass
+  `$_FILES` entries to `UploadValidator` without reading them in the endpoint
 - Never expose internal filesystem paths in responses or error messages
 - API key auth is enforced only when a key is configured (env `API_KEY` or
   `src/config.local.php`); don't create that file locally, or `test-api` fails with 401

@@ -30,8 +30,10 @@ it "looks safe" in context:
    finding.
 4. **Upload handling** — `is_uploaded_file()` must be checked before moving an
    upload.
-5. **Input access** — endpoints must not touch `$_GET`, `$_POST`, `$_FILES`
-   directly; only via `getInput()` and bootstrap helpers.
+5. **Input access** — endpoints must not touch `$_GET` or `$_POST` directly;
+   only via `getInput()` and bootstrap helpers. `$_FILES` entries are passed to
+   `UploadValidator` (`validate()`, `normalizeBatchFiles()`, `uploadFile()`)
+   and never read or used as paths in the endpoint itself.
 6. **Information disclosure** — responses and error messages must never contain
    internal filesystem paths, stack traces, or server layout details.
 7. **Authentication** — `requireApiKey()` semantics must not weaken: the

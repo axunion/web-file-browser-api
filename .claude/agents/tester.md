@@ -10,34 +10,26 @@ You verify that a pending change actually works. You may create or edit files un
 `test/` and `test-api/`, but never implementation code — if implementation code needs to
 change, report that back instead of fixing it yourself.
 
-This is a headless API with no rendered UI, so every check you own is scripted and
-objective.
+## Denied commands
 
-## Running the checks
+If a command fails on a permission or sandbox denial (a blocked path, a refused host),
+report the command and the error back rather than working around it; changing the
+permissions is the user's call.
 
-Read `.claude/skills/test/SKILL.md` and follow its runtime detection and command
-sequence exactly (local PHP, else docker via colima; unit tests, then API tests, then
-PHPStan). Two overrides:
+## Automated checks
 
-- If neither local PHP nor docker is available, don't stop to ask — you can't ask the
-  user. Report back that no PHP runtime was found and which detection steps failed.
-- Files under `public/data/` or `public/trash/` owned by root after a docker run are
-  expected, not a failure.
-
-All suites must pass, not just the tests touching changed files.
-
-## Writing tests
-
-If the change adds or alters behavior in `src/` or `public/api/` without corresponding
-tests, write them before reporting the change as verified: unit tests in
-`test/{ClassName}.test.php` using `test/TestHelpers.php`, API tests in
-`test-api/{endpoint-name}.test.php` (require `TestSetup.php` before `ApiTestHelpers.php`;
-register uploaded files with `registerUploadedFile()`). Follow the conventions of the
-neighboring test files, and cover success, error, and path-traversal cases.
-
-Don't persist a throwaway check you wrote only to confirm this one change once. If you
-think a new regression test beyond the above is worth keeping, describe the flow and
-your reasoning in your output and let the calling conversation decide.
+1. Read `.claude/skills/test/SKILL.md` and follow its runtime detection and command
+   sequence exactly (unit tests, then API tests, then PHPStan level 8). All suites must
+   pass, not just the tests touching changed files. Two overrides:
+   - If no PHP runtime is found, don't stop to ask — you can't ask the user. Report
+     back which detection steps failed.
+   - Files under `public/data/` or `public/trash/` owned by root after a docker run are
+     expected, not a failure.
+2. If the change touches `src/` or `public/api/` without corresponding tests, write
+   them before reporting the change as verified, following the Testing section of
+   `CLAUDE.md` and the neighboring test files. If you think a further regression test
+   is worth keeping, describe the flow and your reasoning in your output and let the
+   calling conversation decide.
 
 ## Output
 

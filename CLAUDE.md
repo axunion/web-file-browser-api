@@ -40,17 +40,22 @@ confirm one change; keep a regression test only for a flow with evidence it can 
 
 `.claude/agents/` defines `reviewer` (conventions and correctness), `security-reviewer`
 (the Security Guidelines above), and `tester` (runs the `test` skill; edits test files
-only). All are read-only or test-only; use the built-in `Explore` for codebase lookup.
+only). All are read-only or test-only. Use the built-in `Explore` for codebase lookup;
+there is no `researcher`, since the project uses no third-party runtime library.
 Nearly every real change touches the risk areas — `src/` and `public/api/`.
 
 - **Trivial** (typos, one-liners, doc/config tweaks): implement directly, no agents.
-- **Contained** (self-contained change in one area): implement directly, then run
-  `reviewer` and `tester` in parallel without asking — plus `security-reviewer` when
-  `src/` or `public/api/` is touched.
+- **Contained** (self-contained change in one area): optionally run `Explore` first to
+  confirm a convention, implement directly, then run `reviewer` and `tester` in
+  parallel without asking — plus `security-reviewer` when `src/` or `public/api/` is
+  touched.
 - **Large, ambiguous, or high-risk**: propose `/goal` to the user instead of starting,
   with a condition naming the agents, e.g. "implement X; done when reviewer and
   security-reviewer report no findings and tester passes" — the evaluator only checks
-  the condition text, so omitting them ends the loop right after implementation.
+  the condition text, so omitting them ends the loop right after implementation. Once
+  set, each turn runs `Explore`, implements here, then runs the review agents and
+  `tester` in parallel, until the condition holds.
 
-The main conversation always writes the code; there is no implementer agent, because
-the agents' value is judging work they didn't write.
+The main conversation always writes the code; there is no implementer agent. Planning,
+implementation, and fixing review findings share context that a subagent would lose at
+each handoff, and the agents' value is judging work they didn't write.

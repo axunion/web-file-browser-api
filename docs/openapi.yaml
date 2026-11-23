@@ -4,19 +4,24 @@ info:
   title: Web File Browser API
   version: 2.0.0
   description: |
-    File store behind a Cloudflare Worker. Only the Worker calls these
-    endpoints; see `docs/architecture.md` for the trust model and
-    `docs/api-usage.md` for a signing example.
+    File store behind a Cloudflare Worker. The Worker calls the management
+    endpoints (`/list`, `/rename`, `/move`, `/delete`); browsers call `/file`
+    and `/upload` through short-lived URLs the Worker signs. See
+    `docs/architecture.md` for the trust model and `docs/api-usage.md` for
+    signing examples.
 
     Endpoints sit directly under the server's `PUBLIC_DIR` URL (`https://`
     only); a trailing slash is accepted but is never part of the signed
-    `PATH`, and any other path returns 404. Every endpoint is a
+    `PATH`, and any other path returns 404. Every management endpoint is a
     `POST` with a JSON object body (`Content-Type: application/json`, at most
     64 KiB) signed with the Worker secret.
 
     All endpoints return JSON. Every response includes a `status` field:
     - `"success"` — operation succeeded (HTTP 200)
     - `"error"` — operation failed (HTTP 400, 401, 404, 405, 413, or 500)
+
+    `/file` returns the file itself (200, or 206 for a Range) instead of JSON,
+    and JSON only for errors.
 
     **Request signing**: send `X-Timestamp` (Unix seconds) and `X-Signature`
     (lowercase hex `HMAC-SHA256(worker_secret, canonical)`), where
@@ -30,24 +35,216 @@ info:
     - Empty string `""` refers to the root data directory.
     - Use a `trash/` prefix in `path` (list endpoint only) to reference the trash directory.
 
+    **Signed URLs** (`/file`, `/upload`): `sig` is lowercase hex
+    `HMAC-SHA256(url_secret, canonical)`, where `canonical` joins, with `\n`,
+    the method, the endpoint path (`/file` or `/upload`), and every other
+    query value in the order listed for that endpoint, exactly as sent
+    (after URL decoding). Any changed or missing value, a value sent as an
+    array (`path[]=`) or containing a control character, or an `exp` that has
+    passed or lies too far ahead is a 401.
+
     **Filename normalization**: whenever a file is stored at a new location
-    (move, delete), the extension is lowercased (`Photo.JPG` → `Photo.jpg`)
+    (upload, move, delete), the extension is lowercased (`Photo.JPG` → `Photo.jpg`)
     and name conflicts are resolved with a sequential `_N` suffix
     (`file.pdf` → `file_1.pdf`).
 
     **Filename restrictions**: names beginning with a dot (hidden files,
     e.g. `.htaccess`) are rejected wherever a filename is supplied
-    (rename, move, delete).
-
-    **Uploads and downloads** are not part of this version; they return as
-    signed URLs (`GET /file`, `POST /upload`) in phase 3 of
-    `docs/architecture.md`.
+    (upload, rename, move, delete), and are never served by `/file`.
 
 security:
   - workerSignature: []
     workerTimestamp: []
 
 paths:
+  /file:
+    get:
+      summary: Download or display one file (signed URL)
+      description: |
+        Serves a stored file to a browser, e.g. as an `<img>` or `<video>`
+        source. Canonical string: `"GET\n/file\n" + path + "\n" + exp`.
+
+        Media (`image/*`, `video/*`, `audio/*`, `application/pdf`) is sent
+        `inline`, everything else as an `attachment`. Every file is sent with
+        `X-Content-Type-Options: nosniff` and
+        `Content-Security-Policy: sandbox; default-src 'none'`, so nothing it
+        contains can run. A single `bytes=` Range is honoured (206); a
+        malformed or multi-range header gets the whole file.
+      security:
+        - signedUrl: []
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+          description: File path relative to the data root, or `trash/…`.
+          example: "photos/cat.jpg"
+        - name: exp
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9]{1,12}$"
+          description: Expiry (Unix seconds), in the future and at most 24 hours ahead.
+        - name: sig
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+          example: "bytes=0-1023"
+      responses:
+        "200":
+          description: The whole file.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: "inline; filename=\"cat.jpg\"; filename*=UTF-8''cat.jpg"
+            Cache-Control:
+              schema:
+                type: string
+              example: "private, max-age=3600"
+          content:
+            "*/*":
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: The requested byte range.
+          headers:
+            Content-Range:
+              schema:
+                type: string
+              example: "bytes 0-1023/52341"
+          content:
+            "*/*":
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No regular file at `path` (directories and symlinks leaving storage included).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "416":
+          description: The Range lies outside the file; `Content-Range` is `bytes */<size>`.
+
+  /upload:
+    post:
+      summary: Upload one file (signed URL)
+      description: |
+        Stores one file from a browser `FormData` POST (a simple request, so
+        no preflight). Canonical string:
+        `"POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + "\n" + types`.
+
+        Each URL works once: the nonce is claimed before the file is
+        accepted, so a reused URL is a 401. Every response, errors included,
+        carries `Access-Control-Allow-Origin: <upload_origin>` and
+        `Vary: Origin`. The MIME type is detected from content with `finfo`;
+        the file extension is not trusted.
+      security:
+        - signedUrl: []
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Target directory relative to the data root ("" for the root).
+        - name: exp
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9]{1,12}$"
+          description: Expiry (Unix seconds), in the future and at most 15 minutes ahead.
+        - name: nonce
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{32,128}$"
+          description: At least 16 random bytes, lowercase hex.
+        - name: max
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]{0,11}$"
+          description: Size limit in bytes, at most 104857600 (100 MiB).
+        - name: types
+          in: query
+          required: true
+          schema:
+            type: string
+          description: >
+            Comma-separated subset of the allowed MIME types (`image/jpeg`,
+            `image/png`, `image/webp`, `image/heic`, `image/heif`,
+            `application/pdf`, `video/mp4`, `video/webm`, `video/quicktime`,
+            `application/zip`, `audio/mpeg`, `audio/ogg`, `audio/mp4`,
+            `audio/x-m4a`, `audio/wav`, `audio/x-wav`), or empty for all of them.
+          example: "image/jpeg,image/png"
+        - name: sig
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: File stored.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/StatusSuccess"
+                  - type: object
+                    required:
+                      - filename
+                    properties:
+                      filename:
+                        type: string
+                        description: >
+                          Final name as stored (basename only); the extension is
+                          lowercased and a conflict gets a `_N` suffix.
+              example:
+                status: success
+                filename: photo_1.jpg
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
   /list:
     post:
       summary: List directory contents
@@ -277,6 +474,13 @@ components:
       in: header
       name: X-Timestamp
       description: Unix time in seconds; must be within 300 seconds of server time.
+    signedUrl:
+      type: apiKey
+      in: query
+      name: sig
+      description: >
+        HMAC-SHA256 with the URL secret over the endpoint's canonical string
+        (see the API description).
 
   schemas:
     StatusSuccess:
@@ -356,6 +560,11 @@ components:
         - Source file/directory does not exist
         - Target directory does not exist or is not writable
         - Filename conflict — only for `/rename` (other endpoints auto-resolve)
+        - `/upload`: no single file in the `file` field (also the result when the
+          body exceeds PHP's `post_max_size`), a type outside the
+          allowed list, or a signed `nonce`, `max`, or `types` that is malformed
+          or outside the server's limits
+        - `/file`: a dot-name such as `.seq_lock`
       content:
         application/json:
           schema:
@@ -363,18 +572,19 @@ components:
 
     Unauthorized:
       description: >
-        Missing, malformed, expired, or mismatched signature. The message is
-        always `Unauthorized.` and doesn't say which check failed.
+        Missing, malformed, expired, or mismatched signature, or an upload URL
+        that was already used. The message is always `Unauthorized.` and
+        doesn't say which check failed.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
 
     MethodNotAllowed:
-      description: Any method other than POST.
+      description: Any method other than the endpoint's (GET for `/file`, POST otherwise).
       headers:
         Allow:
-          description: Always `POST`.
+          description: The endpoint's method.
           schema:
             type: string
           example: "POST"
@@ -385,9 +595,11 @@ components:
 
     PayloadTooLarge:
       description: >
-        Request body larger than 64 KiB. On Apache, `public/.htaccess`
-        (`LimitRequestBody`) refuses it before PHP runs, so the body is the
-        web server's HTML error page rather than an `ErrorResponse`.
+        Management request body larger than 64 KiB, or an upload larger than
+        its signed `max`. Bodies over the web server's limit (64 KiB, or about
+        101 MiB for `/upload`) are refused by `public/.htaccess`
+        (`LimitRequestBody`) before PHP runs, so their body is the web
+        server's HTML error page rather than an `ErrorResponse`.
       content:
         application/json:
           schema:

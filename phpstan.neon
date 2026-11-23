@@ -11,3 +11,4 @@ parameters:
     dynamicConstantNames:
         - API_DATA_DIR
         - API_TRASH_DIR
+        - API_NONCE_DIR

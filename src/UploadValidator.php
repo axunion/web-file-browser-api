@@ -44,35 +44,6 @@ final class UploadValidator
     }
 
     /**
-     * Validate batch upload constraints.
-     *
-     * @param array{name: array<string>, size: array<int>} $files Files array from $_FILES
-     * @param int   $maxFiles   Maximum number of files allowed
-     * @param int   $maxTotalSize Maximum total size allowed
-     * @return void
-     * @throws ValidationException If validation fails
-     */
-    public function validateBatch(array $files, int $maxFiles, int $maxTotalSize): void
-    {
-        $count = count($files['name']);
-
-        if ($count === 0) {
-            throw new ValidationException('No files uploaded.');
-        }
-
-        if ($count > $maxFiles) {
-            throw new ValidationException("Too many files. Maximum is {$maxFiles}.");
-        }
-
-        $totalSize = array_sum($files['size']);
-
-        if ($totalSize > $maxTotalSize) {
-            $limitMB = $maxTotalSize / (1024 * 1024);
-            throw new ValidationException("Total upload size exceeds {$limitMB} MB.");
-        }
-    }
-
-    /**
      * Upload a validated file to target directory with sequential naming.
      *
      * @param string $targetDir Target directory path
@@ -97,41 +68,12 @@ final class UploadValidator
         );
     }
 
-    /**
-     * Normalize $_FILES batch payloads so both `images[]` and a single `images`
-     * field can be processed consistently.
-     *
-     * @param array<string, mixed> $files Files array from $_FILES
-     * @return array{name: array<string>, type: array<string>, tmp_name: array<string>, error: array<int>, size: array<int>} Normalized files array with list values for all keys
-     * @throws ValidationException If the payload shape is invalid
-     */
-    public static function normalizeBatchFiles(array $files): array
-    {
-        $requiredKeys = ['name', 'type', 'tmp_name', 'error', 'size'];
-
-        foreach ($requiredKeys as $key) {
-            if (!array_key_exists($key, $files)) {
-                throw new ValidationException('Invalid batch upload payload.');
-            }
-        }
-
-        $isBatch = is_array($files['name']);
-        $count = $isBatch ? count($files['name']) : 1;
-        $normalized = [];
-
-        foreach ($requiredKeys as $key) {
-            if ($isBatch && (!is_array($files[$key]) || count($files[$key]) !== $count)) {
-                throw new ValidationException('Invalid batch upload payload.');
-            }
-
-            $normalized[$key] = $isBatch ? $files[$key] : [$files[$key]];
-        }
-
-        return $normalized;
-    }
-
     private function checkUploadError(int $errorCode): void
     {
+        if ($errorCode === UPLOAD_ERR_INI_SIZE || $errorCode === UPLOAD_ERR_FORM_SIZE) {
+            throw new FileTooLargeException(self::UPLOAD_ERROR_MESSAGES[$errorCode]);
+        }
+
         if ($errorCode !== UPLOAD_ERR_OK) {
             $message = self::UPLOAD_ERROR_MESSAGES[$errorCode] ?? 'Unknown upload error.';
             throw new ValidationException($message);
@@ -148,8 +90,7 @@ final class UploadValidator
     private function checkFileSize(int $size): void
     {
         if ($size > $this->maxFileSize) {
-            $limitMB = $this->maxFileSize / (1024 * 1024);
-            throw new ValidationException("File exceeds {$limitMB}MB limit.");
+            throw new FileTooLargeException("File exceeds the {$this->maxFileSize}-byte limit.");
         }
     }
 

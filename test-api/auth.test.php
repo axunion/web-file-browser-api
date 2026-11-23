@@ -140,7 +140,12 @@ $secretConfigs = [
     'secret not a string' => ['worker_secret' => 12345, 'url_secret' => str_repeat('u', 32)],
 ];
 foreach ($secretConfigs as $label => $secrets) {
-    $config = ['data_dir' => $data, 'trash_dir' => $trash] + $secrets;
+    $config = [
+        'data_dir' => $data,
+        'trash_dir' => $trash,
+        'nonce_dir' => __DIR__ . '/storage/nonces',
+        'upload_origin' => 'https://app.example.test',
+    ] + $secrets;
     $file = ApiTestHelpers::createTempFile('<?php return ' . var_export($config, true) . ';', 'php');
     $pid = startTestServer(AUTH_SERVER_PORT, 'APP_CONFIG=' . escapeshellarg($file));
 

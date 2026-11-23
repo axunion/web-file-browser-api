@@ -15,6 +15,7 @@ require_once __DIR__ . '/PathSecurity.php';
 require_once __DIR__ . '/DirectoryScanner.php';
 require_once __DIR__ . '/FileOperations.php';
 require_once __DIR__ . '/UploadValidator.php';
+require_once __DIR__ . '/FileDownload.php';
 
 const MIN_SECRET_LENGTH = 32;
 
@@ -38,30 +39,44 @@ function configValue(string $key): ?string
     return is_string($value) && $value !== '' ? $value : null;
 }
 
-// Storage directories are never searched for or created: each must exist, and
-// the two must be distinct and not nested, so neither is reachable through the
-// other. A violation is a deployment error, reported without revealing paths.
+// Storage directories are never searched for or created: each must exist and be
+// writable, and no two may be the same or nested, so none is reachable through
+// another. A violation is a deployment error, reported without revealing paths.
 if (!defined('TESTING_MODE')) {
     $storage = [];
 
-    foreach (['data_dir', 'trash_dir'] as $key) {
+    foreach (['data_dir', 'trash_dir', 'nonce_dir'] as $key) {
         $path = configValue($key);
         $real = $path === null ? false : realpath($path);
-        $storage[$key] = ($real !== false && is_dir($real)) ? rtrim($real, '/\\') . DIRECTORY_SEPARATOR : null;
+
+        if ($real === false || !is_dir($real) || !is_writable($real)) {
+            error_log("API configuration error: {$key} is missing, not a directory, or not writable.");
+            sendError('Server configuration error.', 500);
+        }
+
+        $real = rtrim($real, '/\\') . DIRECTORY_SEPARATOR;
+
+        foreach ($storage as $other) {
+            if (str_starts_with($real, $other) || str_starts_with($other, $real)) {
+                error_log('API configuration error: data_dir, trash_dir, and nonce_dir must be distinct and not nested.');
+                sendError('Server configuration error.', 500);
+            }
+        }
+
+        $storage[$key] = $real;
     }
 
-    [$dataDir, $trashDir] = [$storage['data_dir'], $storage['trash_dir']];
+    define('API_DATA_DIR', rtrim($storage['data_dir'], '/\\'));
+    define('API_TRASH_DIR', rtrim($storage['trash_dir'], '/\\'));
+    define('API_NONCE_DIR', rtrim($storage['nonce_dir'], '/\\'));
 
-    if (
-        $dataDir === null || $trashDir === null
-        || str_starts_with($dataDir, $trashDir) || str_starts_with($trashDir, $dataDir)
-    ) {
-        error_log('API configuration error: data_dir and trash_dir must be distinct, non-nested directories.');
+    // The one origin allowed to read /upload responses (scheme://host[:port]).
+    $uploadOrigin = configValue('upload_origin');
+
+    if ($uploadOrigin === null || preg_match('#^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?\z#', $uploadOrigin) !== 1) {
+        error_log('API configuration error: upload_origin must be an origin such as https://app.example.com.');
         sendError('Server configuration error.', 500);
     }
-
-    define('API_DATA_DIR', rtrim($dataDir, '/\\'));
-    define('API_TRASH_DIR', rtrim($trashDir, '/\\'));
 
     // Both secrets are required even before they are all in use, and must
     // differ so that a leaked URL key cannot forge management requests.
@@ -105,6 +120,27 @@ function isRequestSignatureValid(
     $canonical = "POST\n" . $path . "\n" . $timestamp . "\n" . hash('sha256', $body);
 
     return hash_equals(hash_hmac('sha256', $canonical, $secret), $signature);
+}
+
+/**
+ * Check a browser-facing signed URL (docs/architecture.md, "Signed URLs").
+ * $lines is the canonical string's lines in order (method, path, then each
+ * signed query value); $exp, one of those values, must lie in
+ * (now, now + $maxTtl]. The result doesn't say which check failed.
+ *
+ * @param list<string> $lines
+ */
+function isSignedUrlValid(string $secret, array $lines, string $exp, string $signature, int $maxTtl, int $now): bool
+{
+    if (preg_match('/^[0-9]{1,12}\z/', $exp) !== 1 || preg_match('/^[0-9a-f]{64}\z/', $signature) !== 1) {
+        return false;
+    }
+
+    if ((int) $exp <= $now || (int) $exp > $now + $maxTtl) {
+        return false;
+    }
+
+    return hash_equals(hash_hmac('sha256', implode("\n", $lines), $secret), $signature);
 }
 
 // Path resolution (data directory only)
@@ -182,6 +218,31 @@ function jsonInput(string $key): string
     return $value;
 }
 
+// A string parameter from the query string of a signed URL. An absent key reads
+// as '' and an array value (`path[]=`) throws; a repeated key keeps its last
+// value, which is also the one the signature was checked against.
+function queryInput(string $key): string
+{
+    static $query = null;
+
+    if ($query === null) {
+        $raw = is_string($_SERVER['QUERY_STRING'] ?? null) ? $_SERVER['QUERY_STRING'] : '';
+        parse_str($raw, $query);
+    }
+
+    if (!array_key_exists($key, $query)) {
+        return '';
+    }
+
+    $value = $query[$key];
+
+    if (!is_string($value)) {
+        throw new ValidationException("Invalid value for parameter '{$key}'.");
+    }
+
+    return $value;
+}
+
 // JSON response helpers
 /**
  * @param array<string, mixed> $data
@@ -218,6 +279,10 @@ function sendError(string $message, int $code = 400): never
 function handleError(Throwable $e): void
 {
     error_log('API error: ' . $e->getMessage());
+
+    if ($e instanceof FileTooLargeException) {
+        sendError($e->getMessage(), 413);
+    }
 
     // User input errors (400 Bad Request)
     if ($e instanceof PathException || $e instanceof ValidationException) {

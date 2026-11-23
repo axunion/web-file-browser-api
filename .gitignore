@@ -6,6 +6,8 @@
 !/storage/data/directory/.gitkeep
 /storage/trash/*
 !/storage/trash/.gitkeep
+/storage/nonces/*
+!/storage/nonces/.gitkeep
 /test-api/storage/data/*
 !/test-api/storage/data/.gitkeep
 !/test-api/storage/data/directory/
@@ -13,6 +15,8 @@
 !/test-api/storage/data/directory/.gitkeep
 /test-api/storage/trash/*
 !/test-api/storage/trash/.gitkeep
+/test-api/storage/nonces/*
+!/test-api/storage/nonces/.gitkeep
 
 # Server-local configuration (placed manually on the server)
 /config.php

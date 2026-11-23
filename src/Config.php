@@ -3,45 +3,27 @@
 declare(strict_types=1);
 
 /**
- * Centralized configuration for the web file browser API.
- *
- * All constants related to file uploads, size limits, and allowed MIME types
- * are defined here to ensure consistency across all endpoints.
+ * Upload limits and allowed MIME types for POST /upload.
  */
 final class Config
 {
     /**
-     * Maximum file size for single file uploads (in bytes).
-     * Default: 100 MB
+     * Server-side ceiling for one uploaded file (in bytes); a signed upload URL's
+     * `max` can only lower it. public/.htaccess and PHP's upload_max_filesize and
+     * post_max_size must allow at least this much.
      */
-    public const SINGLE_FILE_MAX_SIZE = 100 * 1024 * 1024;
+    public const UPLOAD_MAX_SIZE = 100 * 1024 * 1024;
 
     /**
-     * Maximum file size for batch image uploads (in bytes).
-     * Default: 10 MB per file
+     * MIME types an upload may have, detected from content with finfo; a signed
+     * upload URL's `types` can only narrow this list.
      */
-    public const BATCH_FILE_MAX_SIZE = 10 * 1024 * 1024;
-
-    /**
-     * Maximum number of files allowed in batch uploads.
-     * Default: 10 files
-     */
-    public const BATCH_MAX_FILES = 10;
-
-    /**
-     * Maximum total size for batch uploads (in bytes).
-     * Default: 30 MB total
-     */
-    public const BATCH_MAX_TOTAL_SIZE = 30 * 1024 * 1024;
-
-    /**
-     * Allowed MIME types for single file uploads.
-     * Supports images, PDF documents, common video/audio formats, and zip archives.
-     */
-    public const SINGLE_UPLOAD_ALLOWED_TYPES = [
+    public const UPLOAD_ALLOWED_TYPES = [
         'image/jpeg',
         'image/png',
         'image/webp',
+        'image/heic',
+        'image/heif',
         'application/pdf',
         'video/mp4',
         'video/webm',
@@ -53,18 +35,6 @@ final class Config
         'audio/x-m4a',
         'audio/wav',
         'audio/x-wav',
-    ];
-
-    /**
-     * Allowed MIME types for batch image uploads.
-     * Includes JPEG, PNG, WebP, and the HEIC/HEIF formats used by mobile cameras.
-     */
-    public const BATCH_UPLOAD_ALLOWED_TYPES = [
-        'image/jpeg',
-        'image/png',
-        'image/webp',
-        'image/heic',
-        'image/heif',
     ];
 
     /**

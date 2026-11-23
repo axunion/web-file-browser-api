@@ -1,31 +1,36 @@
 # Web File Browser API
 
-A security-first, framework-free PHP file store: list, rename, move, and delete (to trash).
-It runs on shared hosting behind a Cloudflare Worker, which signs every request; see
-[`docs/architecture.md`](docs/architecture.md). Uploads and downloads return as signed URLs
-in phase 3 of that design.
+A security-first, framework-free PHP file store: list, rename, move, delete (to trash),
+upload, and download. It runs on shared hosting behind a Cloudflare Worker, which signs
+every management request and every browser-facing URL; see
+[`docs/architecture.md`](docs/architecture.md).
 
 ## Requirements
 
-- PHP 8.2+ with `fileinfo` (`intl` and `mbstring` recommended for Unicode filename handling)
+- PHP 8.2+ with `fileinfo` (`intl` and `mbstring` recommended for Unicode filename handling),
+  and `upload_max_filesize` and `post_max_size` of at least 101M so 100 MiB uploads fit
+  (and a `max_input_time` long enough to receive them over a slow connection)
 - Apache with `.htaccess` overrides and `mod_rewrite` enabled (`AllowOverride All`:
   `LimitRequestBody` in `public/.htaccess` needs it), so every request reaches
   `index.php`
 
 ## API
 
-Every endpoint is a Worker-signed `POST` with a JSON body and returns JSON with a
-`status` field (`success` or `error`).
+Management endpoints are Worker-signed `POST`s with a JSON body; `/file` and `/upload` are
+called by browsers through URLs the Worker signs. Responses are JSON with a `status` field
+(`success` or `error`), except a successful `/file`, which is the file itself.
 
-| Path | Description |
-|------|-------------|
-| `/list` | List directory contents |
-| `/rename` | Rename a file or directory |
-| `/move` | Move a file or directory |
-| `/delete` | Move a file or directory to trash |
+| Path | Caller | Description |
+|------|--------|-------------|
+| `/list` | Worker | List directory contents |
+| `/rename` | Worker | Rename a file or directory |
+| `/move` | Worker | Move a file or directory |
+| `/delete` | Worker | Move a file or directory to trash |
+| `/file` | Browser | Download or display one file (Range supported) |
+| `/upload` | Browser | Upload one file; each URL works once |
 
 - Spec: [`docs/openapi.yaml`](docs/openapi.yaml) (viewable in [Swagger Editor](https://editor.swagger.io/))
-- Worker guide with the signing scheme and examples: [`docs/api-usage.md`](docs/api-usage.md)
+- Worker guide with the signing schemes and examples: [`docs/api-usage.md`](docs/api-usage.md)
 
 ## Deployment
 
@@ -38,6 +43,7 @@ APP_DIR/            outside the document root
   config.php        placed by hand (see Configuration)
   storage/data/     created by hand, writable by the web server
   storage/trash/    created by hand, writable by the web server
+  storage/nonces/   created by hand, writable by the web server
 PUBLIC_DIR/         deployed from public/; the API is served at its URL
   index.php
   app-path.php      generated at deploy
@@ -74,17 +80,22 @@ declare(strict_types=1);
 return [
     'data_dir'      => __DIR__ . '/storage/data',
     'trash_dir'     => __DIR__ . '/storage/trash',
+    'nonce_dir'     => __DIR__ . '/storage/nonces',
+    'upload_origin' => 'https://app.example.com',
     'worker_secret' => '', // e.g. bin2hex(random_bytes(32))
     'url_secret'    => '', // a second, different value
 ];
 ```
 
-- `data_dir`, `trash_dir`: required. If either is missing or not a directory, or the two
-  are the same directory or nested, every request fails with 500.
+- `data_dir`, `trash_dir`, `nonce_dir`: required, writable by the web server. If any is
+  missing or not a directory, or two are the same directory or nested, every request
+  fails with 500. `nonce_dir` holds claims for used upload URLs and cleans itself up.
+- `upload_origin`: required; the app's origin (`https://host[:port]`, no path), the only
+  one allowed to read `/upload` responses.
 - `worker_secret`, `url_secret`: required, at least 32 characters, and different from each
   other; until they are, every request fails with 500. The Worker holds the same values
-  (`docs/api-usage.md`): `worker_secret` signs its requests, and `url_secret` will sign
-  browser-facing URLs from phase 3.
+  (`docs/api-usage.md`): `worker_secret` signs its requests, and `url_secret` signs
+  browser-facing URLs.
 
 ## Development
 

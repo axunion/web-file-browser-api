@@ -16,3 +16,8 @@ class PathException extends RuntimeException {}
  * Exception for validation errors.
  */
 class ValidationException extends RuntimeException {}
+
+/**
+ * Exception for an upload larger than its limit (HTTP 413).
+ */
+class FileTooLargeException extends ValidationException {}

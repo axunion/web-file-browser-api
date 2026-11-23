@@ -30,6 +30,9 @@ echo "OK\n";
 // Test 3: Invalid storage configuration fails closed without revealing paths
 echo "  - Fail closed on invalid storage configuration... ";
 $goodData = __DIR__ . '/storage/data';
+$goodTrash = __DIR__ . '/storage/trash';
+$goodNonces = __DIR__ . '/storage/nonces';
+$validStorage = "['data_dir' => '{$goodData}', 'trash_dir' => '{$goodTrash}', 'nonce_dir' => '{$goodNonces}']";
 $badConfigs = [
     'both directories missing' => "['data_dir' => '/nonexistent-data-dir', 'trash_dir' => '/nonexistent-trash-dir']",
     'trash directory missing' => "['data_dir' => '{$goodData}', 'trash_dir' => '/nonexistent-trash-dir']",
@@ -39,6 +42,13 @@ $badConfigs = [
     'same directory twice' => "['data_dir' => '{$goodData}', 'trash_dir' => '{$goodData}']",
     'trash inside data' => "['data_dir' => '{$goodData}', 'trash_dir' => '{$goodData}/directory']",
     'data inside trash' => "['data_dir' => '{$goodData}/directory', 'trash_dir' => '{$goodData}']",
+    'nonce directory missing' => "['data_dir' => '{$goodData}', 'trash_dir' => '{$goodTrash}', 'nonce_dir' => '/nonexistent-nonce-dir']",
+    'nonce directory inside data' => "['data_dir' => '{$goodData}', 'trash_dir' => '{$goodTrash}', 'nonce_dir' => '{$goodData}/directory']",
+    'nonce directory is trash' => "['data_dir' => '{$goodData}', 'trash_dir' => '{$goodTrash}', 'nonce_dir' => '{$goodTrash}']",
+    'upload_origin missing' => $validStorage,
+    'upload_origin with a path' => substr($validStorage, 0, -1) . ", 'upload_origin' => 'https://app.example.test/x']",
+    'upload_origin wildcard' => substr($validStorage, 0, -1) . ", 'upload_origin' => '*']",
+    'upload_origin with CRLF' => substr($validStorage, 0, -1) . ", 'upload_origin' => \"https://a.test\\r\\nX-Injected: 1\"]",
 ];
 
 foreach ($badConfigs as $label => $expr) {

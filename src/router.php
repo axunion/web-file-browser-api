@@ -3,8 +3,18 @@
 declare(strict_types=1);
 
 // Endpoint names map to src/endpoints/{name}.php. Only names in this list are
-// ever included, so no part of the request reaches the include path.
-const ROUTES = ['list', 'rename', 'move', 'delete'];
+// ever included, so no part of the request reaches the include path. Each name
+// maps to how it is authenticated: a Worker-signed JSON POST, or a signed URL
+// with its method, maximum lifetime in seconds, and signed query fields in
+// canonical order (docs/architecture.md, "Signed URLs").
+const ROUTES = [
+    'list'   => 'worker',
+    'rename' => 'worker',
+    'move'   => 'worker',
+    'delete' => 'worker',
+    'file'   => ['GET', 86400, ['path', 'exp']],
+    'upload' => ['POST', 900, ['path', 'exp', 'nonce', 'max', 'types']],
+];
 
 /**
  * Resolve the endpoint name for a request, relative to the directory the front
@@ -30,7 +40,7 @@ function routeName(string $requestUri, string $scriptName): ?string
 
     $name = preg_replace('#^/([a-z-]+)/?$#', '$1', $path, -1, $count);
 
-    return ($count === 1 && in_array($name, ROUTES, true)) ? $name : null;
+    return ($count === 1 && is_string($name) && array_key_exists($name, ROUTES)) ? $name : null;
 }
 
 function dispatchRequest(): void
@@ -44,7 +54,21 @@ function dispatchRequest(): void
         sendError('Not found.', 404);
     }
 
-    // Every endpoint is a Worker-signed JSON POST; nothing below runs unsigned.
+    $route = ROUTES[$name];
+
+    if ($route === 'worker') {
+        requireWorkerSignature($name);
+    } else {
+        requireSignedUrl($name, ...$route);
+    }
+
+    require __DIR__ . '/endpoints/' . $name . '.php';
+}
+
+// Nothing below runs unsigned: a Worker request must be a signed JSON POST of at
+// most MAX_JSON_BODY bytes.
+function requireWorkerSignature(string $name): void
+{
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         header('Allow: POST');
         sendError('Method not allowed.', 405);
@@ -68,6 +92,54 @@ function dispatchRequest(): void
     if (!$valid) {
         sendError('Unauthorized.', 401);
     }
+}
 
-    require __DIR__ . '/endpoints/' . $name . '.php';
+/**
+ * A signed URL must use its method and carry a valid, unexpired signature over
+ * its fields. /upload is read by the app's origin, so its responses, errors
+ * included, carry that origin's CORS header; nothing else does.
+ *
+ * @param non-empty-string $method
+ * @param list<string> $fields
+ */
+function requireSignedUrl(string $name, string $method, int $maxTtl, array $fields): void
+{
+    if ($name === 'upload') {
+        header('Access-Control-Allow-Origin: ' . configValue('upload_origin'));
+        header('Vary: Origin');
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] !== $method) {
+        header('Allow: ' . $method);
+        sendError('Method not allowed.', 405);
+    }
+
+    try {
+        $values = array_map(queryInput(...), $fields);
+        $exp = queryInput('exp');
+        $signature = queryInput('sig');
+    } catch (ValidationException) {
+        sendError('Unauthorized.', 401);
+    }
+
+    // Canonical lines are joined with "\n", so a signed value may never contain a
+    // control character: otherwise one field could spill into the next.
+    foreach ($values as $value) {
+        if (preg_match('/[\x00-\x1F]/', $value) === 1) {
+            sendError('Unauthorized.', 401);
+        }
+    }
+
+    $valid = isSignedUrlValid(
+        (string) configValue('url_secret'),
+        [$method, '/' . $name, ...$values],
+        $exp,
+        $signature,
+        $maxTtl,
+        time()
+    );
+
+    if (!$valid) {
+        sendError('Unauthorized.', 401);
+    }
 }

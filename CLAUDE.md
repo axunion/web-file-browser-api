@@ -14,13 +14,15 @@ mapping), `src/router.php` (routes), and any `src/endpoints/*.php` (endpoint pat
 - Validate filenames with `PathSecurity::validateFileName()` before any create/rename
 - Verify MIME types via `finfo` (content analysis) — never trust file extensions
 - Verify uploads with `is_uploaded_file()` before moving
-- Read request parameters only through `jsonInput()`, never `$_GET`/`$_POST`; pass
-  `$_FILES` entries to `UploadValidator` without reading them in the endpoint
+- Read request parameters only through `jsonInput()` (management bodies) or
+  `queryInput()` (signed URLs), never `$_GET`/`$_POST`; pass `$_FILES` entries to
+  `UploadValidator`, checking only their shape in the endpoint
 - Never expose internal filesystem paths in responses or error messages
 - Nothing but `public/` is served: code, `config.php`, and stored files stay in
   `APP_DIR` outside the document root, and storage paths come only from `config.php`
-- Every request is authenticated before an endpoint runs: management requests by the
-  Worker signature in `src/router.php`, and every secret check fails closed
+- Every request is authenticated before an endpoint runs, by the route's entry in
+  `ROUTES` in `src/router.php`: the Worker signature for management requests, a signed
+  URL for `/file` and `/upload`; every secret and configuration check fails closed
 
 ## Conventions
 
@@ -37,7 +39,9 @@ Run everything (unit, API, PHPStan level 8) with the `test` skill, which also de
 PHP runtime. Unit tests go in `test/{ClassName}.test.php`, API tests in
 `test-api/{endpoint-name}.test.php`; cover success, error, and path-traversal cases. In
 API tests, require `TestSetup.php` before `ApiTestHelpers.php` and send requests with
-`ApiTestHelpers::signedPost()`. Don't persist a throwaway check written only to
+`ApiTestHelpers::signedPost()` (management) or `signedUrl()` with `request()` or
+`postFile()` (`/file`, `/upload`). Check `public/.htaccess` changes on Apache: the
+built-in test server ignores it. Don't persist a throwaway check written only to
 confirm one change; keep a regression test only for a flow with evidence it can break.
 
 ## Subagents

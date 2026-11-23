@@ -1,8 +1,8 @@
 # Architecture
 
-Status: phases 1 (layout) and 2 (request signing) are implemented; phase 3 is not.
-Until it is, the API has no upload or download endpoints. Backward compatibility with
-the earlier endpoints is not a goal.
+Status: implemented (phases 1–3). This document records the design and the reasoning
+behind it; `docs/openapi.yaml` is the endpoint contract. Backward compatibility with the
+earlier endpoints was not a goal.
 
 ## Context
 
@@ -133,7 +133,9 @@ If either can't be guaranteed, add a nonce store like the upload one.
 
 `sig` is lowercase hex `HMAC-SHA256(url_secret, canonical)`, and every other parameter
 is part of the canonical string, so none can be changed. `path` is compared in its
-decoded UTF-8 form.
+decoded UTF-8 form. A signed value containing a control character is rejected (401)
+before verification, since canonical lines are joined with `\n`. DEL (0x7F) is not a
+control character for this check, because filenames may contain it.
 
 **Download** — `GET /file?path=<path>&exp=<unix>&sig=<hex>`
 
@@ -144,7 +146,11 @@ canonical = "GET\n/file\n" + path + "\n" + exp
 - `exp` must be in the future and at most 24 hours ahead; the Worker typically issues
   1 hour, long enough to play a video through.
 - `path` may start with `trash/`, as in `/list`.
-- Supports `Range` (206) for media seeking.
+- Supports a single `bytes=` `Range` (206) for media seeking; a malformed or
+  multi-range header gets the whole file, and a range outside it gets 416. HEAD is not
+  supported.
+- Dot-names (such as the `.seq_lock` files) are never served, and the final path is
+  resolved with `realpath()` so a symlink cannot lead outside storage.
 - Response headers: `Content-Type` from `finfo`, `X-Content-Type-Options: nosniff`,
   `Content-Security-Policy: sandbox; default-src 'none'`,
   `Cache-Control: private, max-age=<seconds until exp>`, and `Content-Disposition`
@@ -158,12 +164,28 @@ canonical = "POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + 
 
 - `path` is the target directory. The body is `multipart/form-data` with one `file`
   field, so the browser sends it as a simple request without a preflight.
+- A valid signature over a malformed `nonce`, `max`, or `types` (or one outside the
+  server's limits) is a Worker bug and gets 400; a reused nonce gets 401.
 - `exp` is at most 15 minutes ahead. `nonce` is at least 16 random bytes in hex.
 - `max` caps the size below the server limit (100 MB); `types` is a comma-separated
   subset of the allowlist, or empty for the whole allowlist.
 - The nonce is single-use: the API claims it by creating
-  `nonce_dir/<sha256(nonce)>` with exclusive create before accepting the file, and
-  deletes claim files older than 15 minutes as it goes.
+  `nonce_dir/<sha256(nonce)>` with exclusive create before accepting the file, writes
+  the URL's `exp` into it, and deletes claims whose `exp` has passed by PHP's clock as
+  it goes. A claim with no readable `exp` (still being written) is judged by its mtime
+  and kept for twice the longest upload lifetime. A claim created after its URL's `exp`
+  is refused, since cleanup may have just removed the original.
+- The target directory is resolved with `realpath()` and must stay inside the data
+  directory, so a symlink cannot redirect an upload.
+- `public/.htaccess` raises its 64 KiB body limit to about 101 MiB only for a
+  `POST /upload` whose query has `exp`, `nonce`, and `sig` in their exact formats,
+  matched on the original request line because the rewrite to `index.php` has already
+  changed the URI when the body is read. PHP's `upload_max_filesize` and
+  `post_max_size` must allow as much.
+- Accepted risk: PHP writes a multipart body to its temp directory before any PHP code
+  runs, so a request shaped like an upload URL, even with a forged signature, can make
+  the server receive up to 101 MiB before the 401. Apache cannot check an HMAC, and the
+  design has no rate limiting; the shape check only stops casual abuse.
 - Responses carry `Access-Control-Allow-Origin: <upload_origin>` and `Vary: Origin` so
   the app can read the stored filename.
 
@@ -224,6 +246,6 @@ Security Guidelines in `CLAUDE.md` as it changes them, and ships with tests.
 2. **Request signing**: management endpoints on JSON bodies behind the Worker signature;
    remove the API key and the general CORS headers; fail closed on missing secrets.
 3. **Signed URLs**: `GET /file` with Range, and `POST /upload` with single-use nonces,
-   bringing uploads back. `public/.htaccess` caps every request body at 64 KiB
-   (`LimitRequestBody`), so `/upload` needs its own, higher limit there; the built-in
-   test server ignores `.htaccess`, so only an Apache check catches a miss.
+   bringing uploads back, with a higher body limit for `/upload` in `public/.htaccess`.
+   The built-in test server ignores `.htaccess`, so changes there need a check on
+   Apache.

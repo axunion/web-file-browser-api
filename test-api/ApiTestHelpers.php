@@ -67,7 +67,7 @@ final class ApiTestHelpers
         return [
             'Content-Type' => 'application/json',
             'X-Timestamp' => $ts,
-            'X-Signature' => hash_hmac('sha256', $canonical, $secret ?? self::workerSecret()),
+            'X-Signature' => hash_hmac('sha256', $canonical, $secret ?? self::configValue('worker_secret')),
         ];
     }
 
@@ -114,11 +114,58 @@ final class ApiTestHelpers
         ];
     }
 
-    private static function workerSecret(): string
+    /**
+     * Build a signed URL (path and query) for /file or /upload, as the Worker
+     * would, signed with the test URL secret unless another is given.
+     *
+     * @param array<string, string> $fields Signed query fields in canonical order
+     */
+    public static function signedUrl(string $method, string $name, array $fields, ?string $secret = null): string
+    {
+        $canonical = implode("\n", [$method, '/' . $name, ...array_values($fields)]);
+        $sig = hash_hmac('sha256', $canonical, $secret ?? self::configValue('url_secret'));
+
+        return '/' . $name . '?' . http_build_query($fields + ['sig' => $sig], '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /**
+     * POST one file as multipart/form-data, as a browser FormData upload would.
+     *
+     * @return ApiResponse
+     */
+    public static function postFile(string $url, string $filePath, string $uploadName, string $field = 'file'): array
+    {
+        self::ensureInitialized();
+
+        $ch = curl_init(self::$baseUrl . $url);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, [$field => new CURLFile($filePath, '', $uploadName)]);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_HEADER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, self::$defaultTimeout);
+
+        $response = curl_exec($ch);
+
+        if (!is_string($response)) {
+            throw new RuntimeException('cURL upload error: ' . curl_error($ch));
+        }
+
+        $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+        $responseBody = substr($response, $headerSize);
+
+        return [
+            'code' => curl_getinfo($ch, CURLINFO_HTTP_CODE),
+            'headers' => self::parseHeaders(substr($response, 0, $headerSize)),
+            'body' => $responseBody,
+            'json' => self::safeJsonDecode($responseBody),
+        ];
+    }
+
+    private static function configValue(string $key): string
     {
         $config = require __DIR__ . '/config.php';
 
-        return $config['worker_secret'];
+        return $config[$key];
     }
 
     /**

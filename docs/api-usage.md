@@ -1,16 +1,16 @@
 # API Usage Guide (Frontend)
 
-Full API reference: [`openapi.yaml`](openapi.yaml) — open in [Swagger Editor](https://editor.swagger.io/) for interactive documentation. The spec omits a `servers` entry; set the base URL in Swagger Editor's **Servers** field to match your deployment (e.g. `https://example.com/my-app/api`).
+Full API reference: [`openapi.yaml`](openapi.yaml) — open in [Swagger Editor](https://editor.swagger.io/) for interactive documentation. The spec omits a `servers` entry; set the base URL in Swagger Editor's **Servers** field to match your deployment (e.g. `https://example.com/files`).
 
 ## Base URL
 
-The URL prefix depends on where you deploy the `public/api/` directory. Configure it once for your environment:
+The URL prefix is the URL of the server's `PUBLIC_DIR`. Configure it once for your environment:
 
 ```js
-const API_BASE = "/api";  // adjust to match your PUBLIC_DIR deployment path
+const API_BASE = "/files";  // adjust to match your PUBLIC_DIR deployment path
 ```
 
-The whole `public/` directory is deployed into `PUBLIC_DIR`, so the API lives in its `api/` subdirectory. For example, if `PUBLIC_DIR` is `/home/user/public_html/files/`, the base URL is `/files/api`.
+Endpoints sit directly under that URL, with or without a trailing slash. For example, if `PUBLIC_DIR` is `/home/user/public_html/files/`, the base URL is `/files` and listing is `/files/list/`. Any other path under it returns 404.
 
 ## Response Format
 
@@ -24,7 +24,7 @@ Every endpoint returns JSON with a `status` field:
 { "status": "error", "message": "Human-readable description" }
 ```
 
-HTTP status codes: `200` success, `400` invalid input, `401` missing/invalid API key, `405` wrong method, `500` server error.
+HTTP status codes: `200` success, `400` invalid input, `401` missing/invalid API key, `404` unknown path, `405` wrong method, `500` server error.
 
 ## Authentication
 

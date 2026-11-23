@@ -7,12 +7,12 @@ require_once __DIR__ . '/ApiTestHelpers.php';
 
 /**
  * API Test: Batch Image Upload Endpoint
- * Tests: /api/upload-images/
+ * Tests: /upload-images/
  */
 
 echo "Testing batch image upload endpoint...\n";
 
-const DATA_DIR = __DIR__ . '/../public/data';
+const DATA_DIR = __DIR__ . '/storage/data';
 
 // Test 1: Upload multiple images
 echo "  - Upload multiple images... ";
@@ -21,7 +21,7 @@ $img2 = ApiTestHelpers::createTempImage(200, 200, 'png');
 $img3 = ApiTestHelpers::createTempImage(150, 150, 'jpeg');
 
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => [$img1, $img2, $img3]]
 );
@@ -52,7 +52,7 @@ $img1 = ApiTestHelpers::createTempImage(100, 100, 'jpeg');
 $img2 = ApiTestHelpers::createTempImage(100, 100, 'png');
 
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => 'directory'],
     ['images' => [$img1, $img2]]
 );
@@ -80,7 +80,7 @@ echo "  - Upload single image... ";
 $img1 = ApiTestHelpers::createTempImage(100, 100, 'jpeg');
 
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => [$img1]]
 );
@@ -96,7 +96,7 @@ echo "OK\n";
 echo "  - Upload single image with scalar field... ";
 $img1 = ApiTestHelpers::createTempImage(100, 100, 'jpeg');
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => $img1]
 );
@@ -109,7 +109,7 @@ echo "OK\n";
 
 // Test 5: No files uploaded (error case)
 echo "  - Handle missing files... ";
-$response = ApiTestHelpers::post('/api/upload-images/', ['path' => '']);
+$response = ApiTestHelpers::post('/upload-images/', ['path' => '']);
 ApiTestHelpers::assertError($response, 400, 'Missing files rejected');
 echo "OK\n";
 
@@ -122,7 +122,7 @@ $img1 = ApiTestHelpers::createTempImage(100, 100, 'jpeg');
 $filesBefore = glob(DATA_DIR . '/api_test_*.{jpg,png}', GLOB_BRACE) ?: [];
 
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => [$img1, $txtFile]]
 );
@@ -147,7 +147,7 @@ echo "  - Reject path traversal... ";
 $img1 = ApiTestHelpers::createTempImage(100, 100, 'jpeg');
 
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => '../../../tmp'],
     ['images' => [$img1]]
 );
@@ -164,7 +164,7 @@ for ($i = 0; $i < 11; $i++) {
 }
 
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => $images]
 );
@@ -184,7 +184,7 @@ $img2 = ApiTestHelpers::createTempImage(100, 100, 'jpeg');
 
 // First upload
 $response1 = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => [$img1]]
 );
@@ -194,7 +194,7 @@ ApiTestHelpers::registerUploadedFile(DATA_DIR, $file1);
 
 // Second upload with same filename
 $response2 = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => [$img2]]
 );
@@ -217,7 +217,7 @@ $png1 = ApiTestHelpers::createTempImage(100, 100, 'png');
 $jpeg2 = ApiTestHelpers::createTempImage(100, 100, 'jpeg');
 
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => [$jpeg1, $png1, $jpeg2]]
 );
@@ -243,7 +243,7 @@ $heic1 = ApiTestHelpers::createTempHeic('heic');
 $heif1 = ApiTestHelpers::createTempHeic('heif');
 
 $response = ApiTestHelpers::postMultipart(
-    '/api/upload-images/',
+    '/upload-images/',
     ['path' => ''],
     ['images' => [$webp1, $heic1, $heif1]]
 );

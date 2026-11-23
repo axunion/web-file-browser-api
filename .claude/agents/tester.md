@@ -23,9 +23,9 @@ permissions is the user's call.
    pass, not just the tests touching changed files. Two overrides:
    - If no PHP runtime is found, don't stop to ask — you can't ask the user. Report
      back which detection steps failed.
-   - Files under `public/data/` or `public/trash/` owned by root after a docker run are
+   - Files under `test-api/storage/` owned by root after a docker run are
      expected, not a failure.
-2. If the change touches `src/` or `public/api/` without corresponding tests, write
+2. If the change touches `src/` or `public/` without corresponding tests, write
    them before reporting the change as verified, following the Testing section of
    `CLAUDE.md` and the neighboring test files. If you think a further regression test
    is worth keeping, describe the flow and your reasoning in your output and let the

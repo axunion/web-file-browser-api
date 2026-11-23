@@ -28,7 +28,7 @@ specific setup. Detect one in this order and use the first that works:
    ```
 
    Never pass `-it` (fails in non-interactive shells). Note: files the tests
-   create under `public/data`/`public/trash` will be owned by root.
+   create under `test-api/storage/` will be owned by root.
 3. **Neither** — stop and ask the user how they run PHP for this project.
 
 ## Step 2: Run the checks

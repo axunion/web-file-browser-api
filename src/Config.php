@@ -77,7 +77,7 @@ final class Config
      * Allowed origins for CORS requests.
      *
      * WARNING: '*' allows all origins and is NOT recommended for production.
-     * Set 'cors_allowed_origin' in src/config.local.php to override this
+     * Set 'cors_allowed_origin' in config.php to override this
      * per environment (e.g., 'https://example.com').
      */
     public const CORS_ALLOWED_ORIGIN = '*';

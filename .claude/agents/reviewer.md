@@ -25,14 +25,14 @@ commands.
    the user-level `CLAUDE.md` (Approach, Language, Docs and Comments), and
    `phpstan.neon`? `CLAUDE.md` is already in your context; cite the rule a finding
    breaks rather than restating it.
-4. **Protected files**: `src/config.local.php` and anything under `public/data/` or
-   `public/trash/` (other than `.gitkeep`) must never appear in the diff — the first
-   holds server-local secrets, the others are runtime data.
+4. **Protected files**: `config.php` and anything under `storage/` or `test-api/storage/`
+   (other than `.gitkeep`) must never appear in the diff — the first holds server-local
+   secrets, the others are runtime data.
 5. **Correctness**: read the actual logic, especially anything touching `src/`
-   (`PathSecurity.php`, `UploadValidator.php`, `FileOperations.php`, `bootstrap.php`)
-   and `public/api/` — these are easy to get subtly wrong. Security invariants are
-   `security-reviewer`'s job; don't duplicate that checklist, but do report an obvious
-   security problem if you happen to see one.
+   (`PathSecurity.php`, `UploadValidator.php`, `FileOperations.php`, `bootstrap.php`,
+   `router.php`) and `public/` — these are easy to get subtly wrong. Security
+   invariants are `security-reviewer`'s job; don't duplicate that checklist, but do
+   report an obvious security problem if you happen to see one.
 
 ## Output
 

@@ -1,14 +1,21 @@
 # Runtime data directories - track structure only
-public/data/*
-!public/data/.gitkeep
-!public/data/directory/
-public/data/directory/*
-!public/data/directory/.gitkeep
-public/trash/*
-!public/trash/.gitkeep
+/storage/data/*
+!/storage/data/.gitkeep
+!/storage/data/directory/
+/storage/data/directory/*
+!/storage/data/directory/.gitkeep
+/storage/trash/*
+!/storage/trash/.gitkeep
+/test-api/storage/data/*
+!/test-api/storage/data/.gitkeep
+!/test-api/storage/data/directory/
+/test-api/storage/data/directory/*
+!/test-api/storage/data/directory/.gitkeep
+/test-api/storage/trash/*
+!/test-api/storage/trash/.gitkeep
 
 # Server-local configuration (placed manually on the server)
-config.local.php
+/config.php
 
 # Composer (dev tooling only, never deployed)
 /vendor/

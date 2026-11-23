@@ -7,12 +7,12 @@ require_once __DIR__ . '/ApiTestHelpers.php';
 
 /**
  * API Test: File Move Endpoint
- * Tests: /api/move/
+ * Tests: /move/
  */
 
 echo "Testing file move endpoint...\n";
 
-const DATA_DIR = __DIR__ . '/../public/data';
+const DATA_DIR = __DIR__ . '/storage/data';
 
 // Setup: create test directories and files
 $testDir1 = DATA_DIR . '/move-test-src';
@@ -24,7 +24,7 @@ $testDir2 = DATA_DIR . '/move-test-dest';
 echo "  - Move file to another directory... ";
 $srcFile1 = $testDir1 . '/test-move-file.txt';
 file_put_contents($srcFile1, 'Move me');
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => 'move-test-src',
     'name'            => 'test-move-file.txt',
     'destinationPath' => 'move-test-dest',
@@ -43,7 +43,7 @@ echo "OK\n";
 echo "  - Move file into subdirectory... ";
 $srcFile2 = DATA_DIR . '/test-move-to-sub.txt';
 file_put_contents($srcFile2, 'Move to subdirectory');
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => '',
     'name'            => 'test-move-to-sub.txt',
     'destinationPath' => 'move-test-dest',
@@ -61,7 +61,7 @@ $srcFile3 = $testDir1 . '/collision-test.txt';
 $existingFile = $testDir2 . '/collision-test.txt';
 file_put_contents($srcFile3, 'Source file');
 file_put_contents($existingFile, 'Existing file');
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => 'move-test-src',
     'name'            => 'collision-test.txt',
     'destinationPath' => 'move-test-dest',
@@ -81,7 +81,7 @@ $dirSource = DATA_DIR . '/move-dir-src';
 $dirNestedFile = $dirSource . '/nested.txt';
 @mkdir($dirSource, 0755, true);
 file_put_contents($dirNestedFile, 'Move the whole directory');
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path' => '',
     'name' => 'move-dir-src',
     'destinationPath' => 'move-test-dest',
@@ -99,7 +99,7 @@ echo "OK\n";
 
 // Test 5: Reject path traversal in source path
 echo "  - Reject path traversal in source path... ";
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => '../../../etc',
     'name'            => 'passwd',
     'destinationPath' => 'move-test-dest',
@@ -111,7 +111,7 @@ echo "OK\n";
 echo "  - Reject path traversal in destination path... ";
 $srcFile5 = $testDir1 . '/traversal-test.txt';
 file_put_contents($srcFile5, 'Test content');
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => 'move-test-src',
     'name'            => 'traversal-test.txt',
     'destinationPath' => '../../../tmp',
@@ -122,7 +122,7 @@ echo "OK\n";
 
 // Test 7: Reject non-existent source file
 echo "  - Reject non-existent source file... ";
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => 'move-test-src',
     'name'            => 'non-existent-file.txt',
     'destinationPath' => 'move-test-dest',
@@ -134,7 +134,7 @@ echo "OK\n";
 echo "  - Reject non-existent destination directory... ";
 $srcFile7 = $testDir1 . '/dest-not-exist-test.txt';
 file_put_contents($srcFile7, 'Test content');
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => 'move-test-src',
     'name'            => 'dest-not-exist-test.txt',
     'destinationPath' => 'non-existent-directory',
@@ -145,7 +145,7 @@ echo "OK\n";
 
 // Test 9: Reject missing name parameter
 echo "  - Reject missing name parameter... ";
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => 'move-test-src',
     'name'            => '',
     'destinationPath' => 'move-test-dest',
@@ -155,7 +155,7 @@ echo "OK\n";
 
 // Test 10: Reject missing destinationPath parameter
 echo "  - Reject missing destinationPath parameter... ";
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path'            => 'move-test-src',
     'name'            => 'some-file.txt',
     'destinationPath' => '',
@@ -167,7 +167,7 @@ echo "OK\n";
 echo "  - Reject slash in name parameter... ";
 $nestedMoveSource = DATA_DIR . '/directory/move-path-injection.txt';
 file_put_contents($nestedMoveSource, 'Stay in place');
-$response = ApiTestHelpers::post('/api/move/', [
+$response = ApiTestHelpers::post('/move/', [
     'path' => '',
     'name' => 'directory/move-path-injection.txt',
     'destinationPath' => 'move-test-dest',
@@ -179,7 +179,7 @@ echo "OK\n";
 
 // Test 12: Reject GET method (move is POST-only)
 echo "  - Reject GET method... ";
-$response = ApiTestHelpers::get('/api/move/', [
+$response = ApiTestHelpers::get('/move/', [
     'path'            => 'move-test-src',
     'name'            => 'file.txt',
     'destinationPath' => 'move-test-dest',

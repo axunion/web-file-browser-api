@@ -536,7 +536,7 @@ final class ApiTestHelpers
     /**
      * Register an uploaded file for cleanup
      *
-     * @param string $dataDir Base data directory (e.g., __DIR__ . '/../public/data')
+     * @param string $dataDir Base data directory (e.g., __DIR__ . '/storage/data')
      * @param string $filename Filename or relative path within data directory
      */
     public static function registerUploadedFile(string $dataDir, string $filename): void

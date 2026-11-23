@@ -1,7 +1,8 @@
 # Architecture
 
-Status: agreed design, not yet implemented. The current code still uses the API-key
-model described in `README.md`; this document is the target the next changes move to.
+Status: phase 1 (layout) is implemented; phases 2 and 3 are not. Until they are, the
+code still uses the API-key model and endpoints described in `README.md`; this document
+is the target the next changes move to.
 Backward compatibility with the current endpoints is not a goal.
 
 ## Context

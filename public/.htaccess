@@ -1,4 +1,4 @@
-DirectoryIndex index.html index.php
+DirectoryIndex index.php
 Options -Indexes
 
 #
@@ -17,12 +17,6 @@ FilterProtocol COMPRESS DEFLATE change=yes;byteranges=no
 RewriteEngine On
 
 #
-# Uploaded content is data, never code: refuse script-like names under
-# data/ and trash/ (including double extensions and PATH_INFO forms)
-#
-RewriteRule ^(?:data|trash)/.*\.(?:ph(?:p\d*|ar|tml|ps|t)|cgi|pl|py|sh)(?:[./]|$) - [NC,F]
-
-#
 # http -> https
 #
 RewriteCond %{HTTPS} off
@@ -30,7 +24,8 @@ RewriteCond %{ENV:TESTING} !^true$
 RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
 #
-# index.php -> /
+# Every request goes to the front controller, including requests for files
+# that exist here (app-path.php, this file)
 #
-RewriteCond %{THE_REQUEST} /index\.(php|html) [NC]
-RewriteRule ^(.*)index\.(php|html)$ /$1 [R=301,L]
+RewriteRule ^index\.php$ - [L]
+RewriteRule ^ index.php [L]

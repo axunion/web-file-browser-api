@@ -3,9 +3,10 @@
 ## Project
 
 Security-first, framework-free PHP (>=8.2) file-management API. Look things up rather
-than relying on this file: `README.md` (deployment, `src/config.local.php`, test
-commands), `docs/openapi.yaml` (endpoint contract), `src/bootstrap.php` (request helpers,
-exception-to-status mapping), and any `public/api/*/index.php` (endpoint pattern).
+than relying on this file: `docs/architecture.md` (target design and migration phases),
+`README.md` (server layout, `config.php`, test commands), `docs/openapi.yaml` (endpoint
+contract), `src/bootstrap.php` (config loading, request helpers, exception-to-status
+mapping), `src/router.php` (routes), and any `src/endpoints/*.php` (endpoint pattern).
 
 ## Security Guidelines
 
@@ -16,15 +17,17 @@ exception-to-status mapping), and any `public/api/*/index.php` (endpoint pattern
 - Never access `$_GET`, `$_POST` directly in endpoints — use `getInput()`; pass
   `$_FILES` entries to `UploadValidator` without reading them in the endpoint
 - Never expose internal filesystem paths in responses or error messages
+- Nothing but `public/` is served: code, `config.php`, and stored files stay in
+  `APP_DIR` outside the document root, and storage paths come only from `config.php`
 - API key auth is enforced only when a key is configured (env `API_KEY` or
-  `src/config.local.php`); don't create that file locally, or `test-api` fails with 401
+  `config.php`)
 
 ## Conventions
 
-- New endpoint: `public/api/{name}/index.php`, mirroring an existing one. Update
-  `docs/openapi.yaml` in the same commit whenever an endpoint's parameters, responses,
-  errors, or constraints change, and `docs/api-usage.md` when fetch patterns, upload
-  limits, or collision handling change.
+- New endpoint: `src/endpoints/{name}.php`, mirroring an existing one, plus its name in
+  `ROUTES` in `src/router.php`. Update `docs/openapi.yaml` in the same commit whenever
+  an endpoint's parameters, responses, errors, or constraints change, and
+  `docs/api-usage.md` when fetch patterns, upload limits, or collision handling change.
 - Every PHP file: `declare(strict_types=1)`, explicit parameter/return types, PSR-12.
   Validate inputs early and throw for invalid states.
 
@@ -44,7 +47,7 @@ confirm one change; keep a regression test only for a flow with evidence it can 
 and `tester` (runs the `test` skill; edits test files only). All are read-only or
 test-only. Use the built-in `Explore` for codebase lookup;
 there is no `researcher`, since the project uses no third-party runtime library.
-Nearly every real change touches the risk areas — `src/` and `public/api/`.
+Nearly every real change touches the risk areas — `src/` and `public/`.
 
 - **Trivial** (typos, one-liners, doc/config tweaks): implement directly, no agents.
 - **Contained** (self-contained change in one area): optionally run `Explore` first to

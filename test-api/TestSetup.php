@@ -15,13 +15,14 @@ declare(strict_types=1);
 const SERVER_HOST = '127.0.0.1';
 const SERVER_PORT = 8000;
 const PUBLIC_DIR = __DIR__ . '/../public';
+const TEST_CONFIG = __DIR__ . '/config.php';
 
 /**
  * Start PHP built-in server
  *
  * @param int    $port     Port to listen on
- * @param string $extraEnv Extra environment assignments prepended to the
- *                         server command (e.g. 'API_KEY=secret')
+ * @param string $extraEnv Extra environment assignments for the server
+ *                         command, overriding the defaults (e.g. 'API_KEY=secret')
  * @return int Server process ID
  */
 function startTestServer(int $port = SERVER_PORT, string $extraEnv = ''): int
@@ -29,11 +30,13 @@ function startTestServer(int $port = SERVER_PORT, string $extraEnv = ''): int
     echo "Starting PHP built-in server...\n";
 
     $serverCmd = sprintf(
-        '%sTESTING=true php -S %s:%d -t %s > /dev/null 2>&1 & echo $!',
+        'TESTING=true APP_CONFIG=%s %sphp -S %s:%d -t %s %s > /dev/null 2>&1 & echo $!',
+        escapeshellarg(TEST_CONFIG),
         $extraEnv === '' ? '' : $extraEnv . ' ',
         SERVER_HOST,
         $port,
-        escapeshellarg(PUBLIC_DIR)
+        escapeshellarg(PUBLIC_DIR),
+        escapeshellarg(PUBLIC_DIR . '/index.php')
     );
 
     $serverPid = (int) shell_exec($serverCmd);
@@ -62,7 +65,9 @@ function startTestServer(int $port = SERVER_PORT, string $extraEnv = ''): int
         $result = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-        if ($result !== false && in_array($httpCode, [200, 301, 404], true)) {
+        // Any HTTP status means the server is up; keyed or misconfigured
+        // servers answer with 401 or 500.
+        if ($result !== false && $httpCode > 0) {
             $serverReady = true;
         }
     }

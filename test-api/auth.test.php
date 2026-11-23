@@ -7,7 +7,7 @@ require_once __DIR__ . '/ApiTestHelpers.php';
 
 /**
  * API Test: API Key Authentication
- * Tests: bootstrap requireApiKey() via /api/list/
+ * Tests: bootstrap requireApiKey() via /list/
  *
  * Starts a dedicated server with the API_KEY environment variable set,
  * since the shared test server runs without a configured key.
@@ -25,27 +25,27 @@ try {
 
     // Test 1: Request without key is rejected
     echo "  - Reject request without key... ";
-    $response = ApiTestHelpers::get('/api/list/', ['path' => '']);
+    $response = ApiTestHelpers::get('/list/', ['path' => '']);
     ApiTestHelpers::assertError($response, 401, 'Missing API key rejected');
     echo "OK\n";
 
     // Test 2: Request with wrong key is rejected
     echo "  - Reject request with wrong key... ";
     ApiTestHelpers::setApiKey('wrong-key');
-    $response = ApiTestHelpers::get('/api/list/', ['path' => '']);
+    $response = ApiTestHelpers::get('/list/', ['path' => '']);
     ApiTestHelpers::assertError($response, 401, 'Wrong API key rejected');
     echo "OK\n";
 
     // Test 3: Request with correct key succeeds
     echo "  - Accept request with correct key... ";
     ApiTestHelpers::setApiKey(AUTH_API_KEY);
-    $response = ApiTestHelpers::get('/api/list/', ['path' => '']);
+    $response = ApiTestHelpers::get('/list/', ['path' => '']);
     ApiTestHelpers::assertSuccess($response, 'Correct API key accepted');
     echo "OK\n";
 
     // Test 4: CORS preflight OPTIONS stays unauthenticated
     echo "  - Allow OPTIONS preflight without key... ";
-    $ch = curl_init('http://' . SERVER_HOST . ':' . AUTH_SERVER_PORT . '/api/list/');
+    $ch = curl_init('http://' . SERVER_HOST . ':' . AUTH_SERVER_PORT . '/list/');
     curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'OPTIONS');
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT, 5);

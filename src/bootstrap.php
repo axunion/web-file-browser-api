@@ -16,95 +16,17 @@ require_once __DIR__ . '/DirectoryScanner.php';
 require_once __DIR__ . '/FileOperations.php';
 require_once __DIR__ . '/UploadValidator.php';
 
-// Initialize base directories (only if not in test mode)
-if (!defined('API_DATA_DIR') || !defined('API_TRASH_DIR')) {
-    // Try to discover the public root by walking up from the executing script.
-    // We look for a directory that contains at least one of 'data' or 'trash'.
-    $publicRoot = null;
-
-    if (isset($_SERVER['SCRIPT_FILENAME']) && is_string($_SERVER['SCRIPT_FILENAME'])) {
-        $scriptPath = $_SERVER['SCRIPT_FILENAME'];
-        $current = dirname($scriptPath);
-
-        // Walk up to 6 levels to find candidate containing data/trash
-        for ($i = 0; $i < 6; $i++) {
-            if ($current === '' || $current === '/' || $current === '.') {
-                break;
-            }
-
-            if (is_dir($current . '/data') || is_dir($current . '/trash')) {
-                $publicRoot = realpath($current) ?: $current;
-                break;
-            }
-
-            $parent = dirname($current);
-            if ($parent === $current) {
-                break;
-            }
-            $current = $parent;
-        }
-    }
-
-    // Fallback to previous layout if discovery failed
-    if ($publicRoot === null) {
-        $publicRoot = realpath(__DIR__ . '/../public') ?: __DIR__ . '/../public';
-    }
-
-    $dataDir = $publicRoot . '/data';
-    $trashDir = $publicRoot . '/trash';
-
-    $dataDirResolved = realpath($dataDir);
-    if ($dataDirResolved === false && !defined('TESTING_MODE')) {
-        if (!is_dir($dataDir)) {
-            @mkdir($dataDir, 0755, true);
-            $dataDirResolved = realpath($dataDir);
-        }
-    }
-
-    $trashDirResolved = realpath($trashDir);
-    if ($trashDirResolved === false && !defined('TESTING_MODE')) {
-        if (!is_dir($trashDir)) {
-            @mkdir($trashDir, 0755, true);
-            $trashDirResolved = realpath($trashDir);
-        }
-    }
-
-    // Check directory configuration (skip in test mode)
-    if (!defined('TESTING_MODE')) {
-        $errors = [];
-
-        if ($dataDirResolved === false) {
-            $errors[] = 'Data directory not found or not accessible: ' . $dataDir;
-        }
-
-        if ($trashDirResolved === false) {
-            $errors[] = 'Trash directory not found or not accessible: ' . $trashDir;
-        }
-
-        if (!empty($errors)) {
-            error_log('API configuration error: ' . implode(', ', $errors));
-            sendError('Server configuration error.', 500);
-        }
-    }
-
-    if (!defined('API_DATA_DIR')) {
-        define('API_DATA_DIR', $dataDirResolved === false ? '' : $dataDirResolved);
-    }
-
-    if (!defined('API_TRASH_DIR')) {
-        define('API_TRASH_DIR', $trashDirResolved === false ? '' : $trashDirResolved);
-    }
-}
-
-// Read a string value from the optional src/config.local.php override file.
-// The file is gitignored and placed manually on the server; it must return
-// an array (e.g. ['api_key' => '...', 'cors_allowed_origin' => '...']).
-function localConfig(string $key): ?string
+// Settings come from APP_DIR/config.php (APP_DIR is the parent of src/). Under
+// the built-in test server only, the APP_CONFIG environment variable names
+// another file, so API tests use their own storage; on a real server it is
+// ignored, since the file it names would be executed.
+function configValue(string $key): ?string
 {
     static $config = null;
 
     if ($config === null) {
-        $file = __DIR__ . '/config.local.php';
+        $envFile = PHP_SAPI === 'cli-server' ? getenv('APP_CONFIG') : false;
+        $file = ($envFile !== false && $envFile !== '') ? $envFile : dirname(__DIR__) . '/config.php';
         $loaded = is_file($file) ? require $file : [];
         $config = is_array($loaded) ? $loaded : [];
     }
@@ -112,6 +34,32 @@ function localConfig(string $key): ?string
     $value = $config[$key] ?? null;
 
     return is_string($value) && $value !== '' ? $value : null;
+}
+
+// Storage directories are never searched for or created: each must exist, and
+// the two must be distinct and not nested, so neither is reachable through the
+// other. A violation is a deployment error, reported without revealing paths.
+if (!defined('TESTING_MODE')) {
+    $storage = [];
+
+    foreach (['data_dir', 'trash_dir'] as $key) {
+        $path = configValue($key);
+        $real = $path === null ? false : realpath($path);
+        $storage[$key] = ($real !== false && is_dir($real)) ? rtrim($real, '/\\') . DIRECTORY_SEPARATOR : null;
+    }
+
+    [$dataDir, $trashDir] = [$storage['data_dir'], $storage['trash_dir']];
+
+    if (
+        $dataDir === null || $trashDir === null
+        || str_starts_with($dataDir, $trashDir) || str_starts_with($trashDir, $dataDir)
+    ) {
+        error_log('API configuration error: data_dir and trash_dir must be distinct, non-nested directories.');
+        sendError('Server configuration error.', 500);
+    }
+
+    define('API_DATA_DIR', rtrim($dataDir, '/\\'));
+    define('API_TRASH_DIR', rtrim($trashDir, '/\\'));
 }
 
 // Constant-time API key comparison
@@ -122,12 +70,12 @@ function isApiKeyValid(string $configuredKey, ?string $providedKey): bool
 
 // Require a valid X-Api-Key header when a key is configured.
 // The API_KEY environment variable (used by tests/CI) takes precedence over
-// config.local.php; an empty env value falls through to the local config.
+// config.php; an empty env value falls through to the config file.
 // No configured key means authentication is disabled.
 function requireApiKey(): void
 {
     $envKey = getenv('API_KEY');
-    $configured = ($envKey !== false && $envKey !== '') ? $envKey : localConfig('api_key');
+    $configured = ($envKey !== false && $envKey !== '') ? $envKey : configValue('api_key');
 
     if ($configured === null) {
         return;
@@ -147,7 +95,7 @@ function handleCors(): void
         return;
     }
 
-    $origin = localConfig('cors_allowed_origin') ?? Config::CORS_ALLOWED_ORIGIN;
+    $origin = configValue('cors_allowed_origin') ?? Config::CORS_ALLOWED_ORIGIN;
 
     header('Access-Control-Allow-Origin: ' . $origin);
     if ($origin !== '*') {
@@ -226,7 +174,7 @@ function sendSuccess(array $data = [], int $code = 200): void
     exit;
 }
 
-function sendError(string $message, int $code = 400): void
+function sendError(string $message, int $code = 400): never
 {
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');

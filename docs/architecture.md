@@ -90,12 +90,9 @@ Management endpoints take a JSON body (`Content-Type: application/json`) and ret
 They send no CORS headers, so a browser cannot read their responses even with a valid
 signature.
 
-One upload endpoint replaces `/upload` and `/upload-images`: a batch is several signed
-URLs, one per file, uploaded in parallel. The MIME allowlist is the union of the current
-two lists; the Worker narrows it per URL if it needs to (see `types` below).
-
-Path rules, filename validation, `finfo` MIME checks, extension lowercasing, and
-sequential naming are unchanged from the current implementation.
+There is one upload endpoint: a batch is several signed URLs, one per file, uploaded in
+parallel. The MIME allowlist covers images (HEIC/HEIF included), PDF, video, audio, and
+zip; the Worker narrows it per URL if it needs to (see `types` below).
 
 ## Request signing (Worker → API)
 
@@ -153,7 +150,8 @@ canonical = "GET\n/file\n" + path + "\n" + exp
   resolved with `realpath()` so a symlink cannot lead outside storage.
 - Response headers: `Content-Type` from `finfo`, `X-Content-Type-Options: nosniff`,
   `Content-Security-Policy: sandbox; default-src 'none'`,
-  `Cache-Control: private, max-age=<seconds until exp>`, and `Content-Disposition`
+  `Cross-Origin-Resource-Policy: cross-origin` (the app embeds files from another
+  origin), `Cache-Control: private, max-age=<seconds until exp>`, and `Content-Disposition`
   `inline` for image, video, audio, and PDF, `attachment` for everything else.
 
 **Upload** — `POST /upload?path=<dir>&exp=<unix>&nonce=<hex>&max=<bytes>&types=<list>&sig=<hex>`
@@ -167,7 +165,7 @@ canonical = "POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + 
 - A valid signature over a malformed `nonce`, `max`, or `types` (or one outside the
   server's limits) is a Worker bug and gets 400; a reused nonce gets 401.
 - `exp` is at most 15 minutes ahead. `nonce` is at least 16 random bytes in hex.
-- `max` caps the size below the server limit (100 MB); `types` is a comma-separated
+- `max` caps the size at or below the server limit (100 MiB); `types` is a comma-separated
   subset of the allowlist, or empty for the whole allowlist.
 - The nonce is single-use: the API claims it by creating
   `nonce_dir/<sha256(nonce)>` with exclusive create before accepting the file, writes
@@ -194,8 +192,8 @@ canonical = "POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + 
 Every response sets `X-Content-Type-Options: nosniff`; JSON responses also set
 `Cache-Control: no-store` and `Content-Security-Policy: default-src 'none';
 frame-ancestors 'none'`. Status codes: 200/206 success, 400 invalid input, 401 bad or
-expired signature, 404 file not found (`/file` only), 405 wrong method, 413 file too
-large, 500 configuration or unexpected error. Error messages never contain filesystem
+expired signature, 404 unknown path or file not found, 405 wrong method, 413 body or
+file too large, 416 Range outside the file, 500 configuration or unexpected error. Error messages never contain filesystem
 paths.
 
 ## Worker-side example

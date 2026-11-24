@@ -101,10 +101,11 @@ async function fileUrl(env, path, ttlSeconds = 3600) {
   return `${env.API_BASE}/file?${new URLSearchParams({ path, exp, sig })}`;
 }
 
-// One URL per file, usable once. exp: at most 15 minutes ahead.
+// One URL per file, usable once. exp: at most 15 minutes ahead, and checked once
+// the whole body has arrived, so the lifetime must also cover the transfer.
 // types: comma-separated subset of the allowed MIME types, or "" for all.
 async function uploadUrl(env, dir, { maxBytes = 104857600, types = "" } = {}) {
-  const exp = String(Math.floor(Date.now() / 1000) + 600);
+  const exp = String(Math.floor(Date.now() / 1000) + 840); // a minute under the limit
   const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
   const max = String(maxBytes);
   const sig = await hmacHex(
@@ -137,6 +138,11 @@ const data = await res.json();
 - A download URL can be shared for its lifetime: anyone holding it can fetch that one file
   until `exp`. Keep lifetimes short and don't log full URLs.
 - An upload URL works exactly once; a second POST gets 401. Issue a new one to retry.
+- `exp` limits are checked against the API host's clock with no allowance for skew, so
+  issue lifetimes at least a minute under 24 hours (`/file`) and 15 minutes (`/upload`).
+- An upload's `exp` is checked after the whole body has arrived: a transfer that ends
+  after `exp` gets 401 and is wasted. At the 15-minute limit, a 100 MiB file needs about
+  1 Mbps; for slower clients, set a lower `max`.
 - Keep the query parameter names exactly as above: the web server accepts bodies over
   64 KiB only on a `POST /upload` whose query has well-formed `exp`, `nonce`, and `sig`.
 - If a body exceeds PHP's `post_max_size`, PHP drops it and the response is 400

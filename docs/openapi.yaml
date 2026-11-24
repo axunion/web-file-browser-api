@@ -86,7 +86,9 @@ paths:
           schema:
             type: string
             pattern: "^[0-9]{1,12}$"
-          description: Expiry (Unix seconds), in the future and at most 24 hours ahead.
+          description: >-
+            Expiry (Unix seconds), in the future and at most 24 hours ahead by the
+            API host's clock, with no allowance for skew.
         - name: sig
           in: query
           required: true
@@ -171,7 +173,10 @@ paths:
           schema:
             type: string
             pattern: "^[0-9]{1,12}$"
-          description: Expiry (Unix seconds), in the future and at most 15 minutes ahead.
+          description: >-
+            Expiry (Unix seconds), in the future and at most 15 minutes ahead by the
+            API host's clock, with no allowance for skew. Checked once the whole body
+            has arrived, so it must cover the transfer.
         - name: nonce
           in: query
           required: true

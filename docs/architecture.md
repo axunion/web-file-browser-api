@@ -141,7 +141,9 @@ canonical = "GET\n/file\n" + path + "\n" + exp
 ```
 
 - `exp` must be in the future and at most 24 hours ahead; the Worker typically issues
-  1 hour, long enough to play a video through.
+  1 hour, long enough to play a video through. Both this limit and the upload one are
+  checked against the API host's clock with no allowance for skew, so the Worker issues
+  lifetimes at least a minute under them.
 - `path` may start with `trash/`, as in `/list`.
 - Supports a single `bytes=` `Range` (206) for media seeking; a malformed or
   multi-range header gets the whole file, and a range outside it gets 416. HEAD is not
@@ -165,6 +167,9 @@ canonical = "POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + 
 - A valid signature over a malformed `nonce`, `max`, or `types` (or one outside the
   server's limits) is a Worker bug and gets 400; a reused nonce gets 401.
 - `exp` is at most 15 minutes ahead. `nonce` is at least 16 random bytes in hex.
+  PHP runs only after the whole body has arrived, so `exp` is checked when the transfer
+  ends, not when it starts: the lifetime must cover the transfer, and a slow connection
+  can't send a 100 MiB file within 15 minutes (about 1 Mbps is the floor).
 - `max` caps the size at or below the server limit (100 MiB); `types` is a comma-separated
   subset of the allowlist, or empty for the whole allowlist.
 - The nonce is single-use: the API claims it by creating

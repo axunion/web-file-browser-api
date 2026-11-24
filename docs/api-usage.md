@@ -137,7 +137,9 @@ const data = await res.json();
 
 - A download URL can be shared for its lifetime: anyone holding it can fetch that one file
   until `exp`. Keep lifetimes short and don't log full URLs.
-- An upload URL works exactly once; a second POST gets 401. Issue a new one to retry.
+- An upload URL works exactly once; a second POST gets 401. Issue a new one to retry,
+  except after a 400 "Exactly one file is required": that request had no `file` field
+  and left the URL unused.
 - `exp` limits are checked against the API host's clock with no allowance for skew, so
   issue lifetimes at least a minute under 24 hours (`/file`) and 15 minutes (`/upload`).
 - An upload's `exp` is checked after the whole body has arrived: a transfer that ends
@@ -146,7 +148,7 @@ const data = await res.json();
 - Keep the query parameter names exactly as above: the web server accepts bodies over
   64 KiB only on a `POST /upload` whose query has well-formed `exp`, `nonce`, and `sig`.
 - If a body exceeds PHP's `post_max_size`, PHP drops it and the response is 400
-  ("Exactly one file is required"), not 413.
+  ("Exactly one file is required"), not 413; the URL stays unused.
 - Uploads are limited to 100 MiB and to the allowed MIME types, detected from the file
   content; `max` and `types` can only narrow them. `/upload` responses are readable only
   from the server's configured `upload_origin`.

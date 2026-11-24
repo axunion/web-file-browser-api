@@ -30,6 +30,19 @@ try {
         throw new ValidationException('Target path is not a directory in storage.');
     }
 
+    // Checked before the nonce is claimed, so a request with no "file" field
+    // (wrong name, or a body PHP dropped for exceeding post_max_size) leaves
+    // the URL usable.
+    $upload = $_FILES['file'] ?? null;
+
+    if (
+        !is_array($upload)
+        || !is_string($upload['name'] ?? null) || !is_string($upload['tmp_name'] ?? null)
+        || !is_int($upload['error'] ?? null) || !is_int($upload['size'] ?? null)
+    ) {
+        throw new ValidationException('Exactly one file is required in the "file" field.');
+    }
+
     $now = time();
     $exp = (int) queryInput('exp');
 
@@ -71,16 +84,6 @@ try {
     // moment may be replacing a deleted one: refuse it and keep the claim.
     if (time() > $exp) {
         sendError('Unauthorized.', 401);
-    }
-
-    $upload = $_FILES['file'] ?? null;
-
-    if (
-        !is_array($upload)
-        || !is_string($upload['name'] ?? null) || !is_string($upload['tmp_name'] ?? null)
-        || !is_int($upload['error'] ?? null) || !is_int($upload['size'] ?? null)
-    ) {
-        throw new ValidationException('Exactly one file is required in the "file" field.');
     }
 
     $file = [

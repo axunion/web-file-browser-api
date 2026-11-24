@@ -165,7 +165,9 @@ canonical = "POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + 
 - `path` is the target directory. The body is `multipart/form-data` with one `file`
   field, so the browser sends it as a simple request without a preflight.
 - A valid signature over a malformed `nonce`, `max`, or `types` (or one outside the
-  server's limits) is a Worker bug and gets 400; a reused nonce gets 401.
+  server's limits) is a Worker bug and gets 400; a reused nonce gets 401. A request
+  with no `file` field (wrong name, or a body PHP dropped) gets 400 without using the
+  nonce, so the URL can be retried; any request with that field uses it.
 - `exp` is at most 15 minutes ahead. `nonce` is at least 16 random bytes in hex.
   PHP runs only after the whole body has arrived, so `exp` is checked when the transfer
   ends, not when it starts: the lifetime must cover the transfer, and a slow connection

@@ -122,8 +122,10 @@ try {
         $response = ApiTestHelpers::postFile($url($override), $png, 'invalid.png');
         ApiTestHelpers::assertError($response, 400, "Rejected: {$label}");
     }
-    $response = ApiTestHelpers::postFile($url(), $png, 'wrong-field.png', 'upload');
+    $retry = $url();
+    $response = ApiTestHelpers::postFile($retry, $png, 'wrong-field.png', 'upload');
     ApiTestHelpers::assertError($response, 400, 'File under another field name');
+    ApiTestHelpers::assertSuccess(ApiTestHelpers::postFile($retry, $png, 'retry.png'), 'URL still usable after a request with no file field');
     $response = ApiTestHelpers::postFile($url(), $png, '.htaccess');
     ApiTestHelpers::assertError($response, 400, 'Dot-file name');
     echo "OK\n";

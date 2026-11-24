@@ -154,7 +154,9 @@ paths:
         `"POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + "\n" + types`.
 
         Each URL works once: the nonce is claimed before the file is
-        accepted, so a reused URL is a 401. Every response, errors included,
+        accepted, so a reused URL is a 401. A request with no `file` field is a
+        400 that leaves the URL unused; any request with one uses it, even if
+        the file is then rejected. Every response, errors included,
         carries `Access-Control-Allow-Origin: <upload_origin>` and
         `Vary: Origin`. The MIME type is detected from content with `finfo`;
         the file extension is not trusted.

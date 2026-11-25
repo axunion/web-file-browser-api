@@ -21,16 +21,21 @@ const MIN_SECRET_LENGTH = 32;
 
 // Settings come from APP_DIR/config.php (APP_DIR is the parent of src/). Under
 // the built-in test server only, the APP_CONFIG environment variable names
-// another file, so API tests use their own storage; on a real server it is
-// ignored, since the file it names would be executed.
+// another file, so API tests use their own config and storage; on a real
+// server it is ignored, since the file it names would be executed.
+function configFile(): string
+{
+    $envFile = PHP_SAPI === 'cli-server' ? getenv('APP_CONFIG') : false;
+
+    return ($envFile !== false && $envFile !== '') ? $envFile : dirname(__DIR__) . '/config.php';
+}
+
 function configValue(string $key): ?string
 {
     static $config = null;
 
     if ($config === null) {
-        $envFile = PHP_SAPI === 'cli-server' ? getenv('APP_CONFIG') : false;
-        $file = ($envFile !== false && $envFile !== '') ? $envFile : dirname(__DIR__) . '/config.php';
-        $loaded = is_file($file) ? require $file : [];
+        $loaded = is_file(configFile()) ? require configFile() : [];
         $config = is_array($loaded) ? $loaded : [];
     }
 
@@ -39,94 +44,106 @@ function configValue(string $key): ?string
     return is_string($value) && $value !== '' ? $value : null;
 }
 
-// Storage directories are never searched for or created: each must exist and be
-// writable, and no two may be the same or nested, so none is reachable through
-// another. A violation is a deployment error, reported without revealing paths.
+// Every check below fails closed with a generic 500 that never reveals a path.
 if (!defined('TESTING_MODE')) {
-    $storage = [];
+    $apiKey = configValue('api_key');
 
-    foreach (['data_dir', 'trash_dir', 'nonce_dir'] as $key) {
-        $path = configValue($key);
-        $real = $path === null ? false : realpath($path);
-
-        if ($real === false || !is_dir($real) || !is_writable($real)) {
-            error_log("API configuration error: {$key} is missing, not a directory, or not writable.");
-            sendError('Server configuration error.', 500);
-        }
-
-        $real = rtrim($real, '/\\') . DIRECTORY_SEPARATOR;
-
-        foreach ($storage as $other) {
-            if (str_starts_with($real, $other) || str_starts_with($other, $real)) {
-                error_log('API configuration error: data_dir, trash_dir, and nonce_dir must be distinct and not nested.');
-                sendError('Server configuration error.', 500);
-            }
-        }
-
-        $storage[$key] = $real;
+    // A Bearer token is printable ASCII without spaces; any other key could never match.
+    if ($apiKey === null || strlen($apiKey) < MIN_SECRET_LENGTH || preg_match('/^[\x21-\x7E]+\z/', $apiKey) !== 1) {
+        error_log('API configuration error: api_key must be at least ' . MIN_SECRET_LENGTH
+            . ' printable ASCII characters without spaces.');
+        sendError('Server configuration error.', 500);
     }
 
-    define('API_DATA_DIR', rtrim($storage['data_dir'], '/\\'));
-    define('API_TRASH_DIR', rtrim($storage['trash_dir'], '/\\'));
-    define('API_NONCE_DIR', rtrim($storage['nonce_dir'], '/\\'));
-
-    // The one origin allowed to read /upload responses (scheme://host[:port]).
+    // Optional: the one origin allowed to read /upload responses.
     $uploadOrigin = configValue('upload_origin');
 
-    if ($uploadOrigin === null || preg_match('#^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?\z#', $uploadOrigin) !== 1) {
+    if ($uploadOrigin !== null && preg_match('#^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?\z#', $uploadOrigin) !== 1) {
         error_log('API configuration error: upload_origin must be an origin such as https://app.example.com.');
         sendError('Server configuration error.', 500);
     }
 
-    // Both secrets are required even before they are all in use, and must
-    // differ so that a leaked URL key cannot forge management requests.
-    $workerSecret = configValue('worker_secret');
-    $urlSecret = configValue('url_secret');
+    // APP_DIR must sit above the document root (APP_DIR/public): if it were
+    // inside it, Apache would serve config.php, src/, and stored files directly,
+    // and run an uploaded file named x.php. Only this virtual host's root is
+    // visible here, so storage/.htaccess below also denies direct access. An
+    // empty DOCUMENT_ROOT would resolve to the working directory, so it fails too.
+    $docRootValue = $_SERVER['DOCUMENT_ROOT'] ?? '';
+    $docRoot = is_string($docRootValue) && $docRootValue !== '' ? realpath($docRootValue) : false;
+    $isServed = fn(string|false $path): bool => $path === false || $docRoot === false
+        || str_starts_with($path . DIRECTORY_SEPARATOR, rtrim($docRoot, '/\\') . DIRECTORY_SEPARATOR);
 
+    // Checked before storage is created, and again for where storage resolves to.
+    if ($isServed(realpath(dirname(configFile())))) {
+        error_log('API configuration error: the document root must be APP_DIR/public, with config.php outside it.');
+        sendError('Server configuration error.', 500);
+    }
+
+    // Storage always lives in storage/ beside config.php, so no path is
+    // configurable; missing directories are created on first use.
+    foreach (['API_DATA_DIR' => 'data', 'API_TRASH_DIR' => 'trash'] as $constant => $name) {
+        $dir = dirname(configFile()) . '/storage/' . $name;
+
+        // Owner-only, since other accounts on a shared host may read 0755.
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0700, true);
+        }
+
+        $real = realpath($dir);
+
+        if ($real === false || !is_dir($real) || !is_writable($real) || $isServed($real)) {
+            error_log("API configuration error: storage/{$name} is not a writable directory outside the document root.");
+            sendError('Server configuration error.', 500);
+        }
+
+        define($constant, $real);
+    }
+
+    // A symlink must not make one directory reachable through the other.
     if (
-        $workerSecret === null || $urlSecret === null
-        || strlen($workerSecret) < MIN_SECRET_LENGTH || strlen($urlSecret) < MIN_SECRET_LENGTH
-        || hash_equals($workerSecret, $urlSecret)
+        str_starts_with(API_DATA_DIR . DIRECTORY_SEPARATOR, API_TRASH_DIR . DIRECTORY_SEPARATOR)
+        || str_starts_with(API_TRASH_DIR . DIRECTORY_SEPARATOR, API_DATA_DIR . DIRECTORY_SEPARATOR)
     ) {
-        error_log('API configuration error: worker_secret and url_secret must be distinct and at least '
-            . MIN_SECRET_LENGTH . ' characters.');
+        error_log('API configuration error: storage/data and storage/trash must be distinct and not nested.');
+        sendError('Server configuration error.', 500);
+    }
+
+    // Defense in depth for a host that also serves APP_DIR under another
+    // document root: where that host honors .htaccess, Apache then refuses
+    // every stored file instead of serving or running it. The API writes only
+    // under storage/data and storage/trash, and refuses dot-names there, so no
+    // nested .htaccess can re-grant access.
+    $denyFile = dirname(configFile()) . '/storage/.htaccess';
+
+    if (!is_file($denyFile) && @file_put_contents($denyFile, "Require all denied\n") === false) {
+        error_log('API configuration error: cannot write storage/.htaccess.');
         sendError('Server configuration error.', 500);
     }
 }
 
-const SIGNATURE_MAX_SKEW = 300;
-
-/**
- * Check a Worker request signature (docs/architecture.md, "Request signing").
- * Every input is part of the HMAC, so none of them can be altered; the result
- * deliberately doesn't say which check failed.
- */
-function isRequestSignatureValid(
-    string $secret,
-    string $path,
-    string $timestamp,
-    string $signature,
-    string $body,
-    int $now
-): bool {
-    if (preg_match('/^[0-9]{1,12}\z/', $timestamp) !== 1 || preg_match('/^[0-9a-f]{64}\z/', $signature) !== 1) {
-        return false;
-    }
-
-    if (abs($now - (int) $timestamp) > SIGNATURE_MAX_SKEW) {
-        return false;
-    }
-
-    $canonical = "POST\n" . $path . "\n" . $timestamp . "\n" . hash('sha256', $body);
-
-    return hash_equals(hash_hmac('sha256', $canonical, $secret), $signature);
+// Signed URLs are both issued (POST /url) and verified here, so their key never
+// leaves the server; it is derived from api_key, and rotating api_key revokes
+// every outstanding URL.
+function urlSecret(): string
+{
+    return hash_hmac('sha256', 'signed-url', (string) configValue('api_key'));
 }
 
 /**
- * Check a browser-facing signed URL (docs/architecture.md, "Signed URLs").
- * $lines is the canonical string's lines in order (method, path, then each
- * signed query value); $exp, one of those values, must lie in
- * (now, now + $maxTtl]. The result doesn't say which check failed.
+ * The signature of a signed URL: $lines is the canonical string's lines in
+ * order (method, path, then each signed query value).
+ *
+ * @param list<string> $lines
+ */
+function urlSignature(string $secret, array $lines): string
+{
+    return hash_hmac('sha256', implode("\n", $lines), $secret);
+}
+
+/**
+ * Check a signed URL (docs/architecture.md, "Signed URLs"). $exp, one of the
+ * signed values, must lie in (now, now + $maxTtl]. The result doesn't say
+ * which check failed.
  *
  * @param list<string> $lines
  */
@@ -140,7 +157,21 @@ function isSignedUrlValid(string $secret, array $lines, string $exp, string $sig
         return false;
     }
 
-    return hash_equals(hash_hmac('sha256', implode("\n", $lines), $secret), $signature);
+    return hash_equals(urlSignature($secret, $lines), $signature);
+}
+
+/**
+ * Check an Authorization header against the configured API key. Only the
+ * Bearer scheme (case-insensitive, RFC 9110) is accepted, and the comparison
+ * takes constant time.
+ */
+function isApiKeyValid(string $apiKey, string $authorization): bool
+{
+    if (preg_match('/^Bearer ([\x21-\x7E]+)\z/i', $authorization, $m) !== 1) {
+        return false;
+    }
+
+    return hash_equals($apiKey, $m[1]);
 }
 
 // Path resolution (data directory only)
@@ -165,8 +196,7 @@ function resolvePathWithTrash(string $userPath): string
 const MAX_JSON_BODY = 65536;
 
 // The raw request body, read once (at most MAX_JSON_BODY + 1 bytes, so the
-// caller can tell an oversized body apart). Signature checks and JSON parsing
-// must both see these exact bytes.
+// caller can tell an oversized body apart).
 function requestBody(): string
 {
     static $body = null;
@@ -179,9 +209,13 @@ function requestBody(): string
     return $body;
 }
 
-// A string parameter from the JSON object body of a management request. An
-// absent key reads as ''; any present non-string value, null included, is a 400.
-function jsonInput(string $key): string
+/**
+ * The JSON object body of a management request, decoded once. Endpoints read
+ * string parameters through jsonInput(); POST /url also takes numbers and lists.
+ *
+ * @return array<string, mixed>
+ */
+function jsonBody(): array
 {
     static $input = null;
 
@@ -204,6 +238,15 @@ function jsonInput(string $key): string
 
         $input = get_object_vars($decoded);
     }
+
+    return $input;
+}
+
+// A string parameter from the JSON body. An absent key reads as ''; any present
+// non-string value, null included, is a 400.
+function jsonInput(string $key): string
+{
+    $input = jsonBody();
 
     if (!array_key_exists($key, $input)) {
         return '';

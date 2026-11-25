@@ -12,7 +12,6 @@ require_once __DIR__ . '/../src/Config.php';
  */
 
 const DATA_DIR = __DIR__ . '/storage/data';
-const NONCE_DIR = __DIR__ . '/storage/nonces';
 const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const UPLOAD_ORIGIN = 'https://app.example.test';
 
@@ -31,12 +30,11 @@ $url = function (array $overrides = [], ?string $secret = null): string {
     $fields = $overrides + [
         'path' => 'upload-test',
         'exp' => (string) (time() + 300),
-        'nonce' => bin2hex(random_bytes(16)),
         'max' => '1048576',
         'types' => '',
     ];
     $ordered = [];
-    foreach (['path', 'exp', 'nonce', 'max', 'types'] as $key) {
+    foreach (['path', 'exp', 'max', 'types'] as $key) {
         $ordered[$key] = $fields[$key];
     }
 
@@ -62,14 +60,12 @@ try {
     ApiTestHelpers::assertEquals('Photo_1.png', $response['json']['filename'] ?? null, 'Name conflict gets a suffix');
     echo "OK\n";
 
-    // Test 2: A URL works once
-    echo "  - Reject a reused URL... ";
-    $once = $url();
-    ApiTestHelpers::assertSuccess(ApiTestHelpers::postFile($once, $png, 'once.png'), 'First use accepted');
-    $response = ApiTestHelpers::postFile($once, $png, 'twice.png');
-    ApiTestHelpers::assertError($response, 401, 'Second use rejected');
-    ApiTestHelpers::assertTrue(!is_file($dir . '/twice.png'), 'Nothing stored on reuse');
-    ApiTestHelpers::assertEquals(UPLOAD_ORIGIN, $header($response, 'Access-Control-Allow-Origin'), 'Errors readable by the app');
+    // Test 2: A URL stays usable until it expires, and never overwrites
+    echo "  - Reuse a URL before it expires... ";
+    $reused = $url();
+    ApiTestHelpers::assertSuccess(ApiTestHelpers::postFile($reused, $png, 'again.png'), 'First use accepted');
+    $response = ApiTestHelpers::postFile($reused, $png, 'again.png');
+    ApiTestHelpers::assertEquals('again_1.png', $response['json']['filename'] ?? null, 'Second use stored beside the first');
     echo "OK\n";
 
     // Test 3: Invalid, expired, or altered URLs are rejected alike
@@ -78,11 +74,10 @@ try {
     $cases = [
         'expired' => $url(['exp' => (string) (time() - 1)]),
         'more than 15 minutes ahead' => $url(['exp' => (string) (time() + 900 + 60)]),
-        'signed with the Worker secret' => $url([], (string) (require __DIR__ . '/config.php')['worker_secret']),
+        'signed with the API key itself' => $url([], (string) (require __DIR__ . '/config.php')['api_key']),
         'max raised' => preg_replace('/max=\d+/', 'max=104857600', $good),
         'types widened' => $url(['types' => 'image/png']) . '&types=',
         'path altered' => preg_replace('/path=[^&]+/', 'path=directory', $good),
-        'nonce altered' => preg_replace('/nonce=[0-9a-f]+/', 'nonce=' . bin2hex(random_bytes(16)), $good),
         'signature missing' => preg_replace('/&sig=[0-9a-f]+/', '', $good),
         'newline in a signed value' => $url(['path' => "upload-test\nx"]),
     ];
@@ -92,6 +87,7 @@ try {
         ApiTestHelpers::assertEquals('Unauthorized.', $response['json']['message'] ?? null, "Generic message: {$label}");
     }
     ApiTestHelpers::assertTrue(!is_file($dir . '/bad.png'), 'Nothing stored for bad URLs');
+    ApiTestHelpers::assertEquals(UPLOAD_ORIGIN, $header($response, 'Access-Control-Allow-Origin'), 'Errors readable by the app');
     echo "OK\n";
 
     // Test 4: Signed limits are enforced
@@ -105,10 +101,9 @@ try {
     ApiTestHelpers::assertError($response, 400, 'Content not in the allowlist, whatever the extension');
     echo "OK\n";
 
-    // Test 5: Signed but invalid parameters are a Worker bug: 400, nothing stored
+    // Test 5: Signed but invalid parameters are refused with 400, nothing stored
     echo "  - Reject invalid signed parameters... ";
     $invalid = [
-        'short nonce' => ['nonce' => 'abcd'],
         'max zero' => ['max' => '0'],
         'max over the server limit' => ['max' => (string) (Config::UPLOAD_MAX_SIZE + 1)],
         'type not allowed by the server' => ['types' => 'image/png,text/html'],
@@ -130,30 +125,7 @@ try {
     ApiTestHelpers::assertError($response, 400, 'Dot-file name');
     echo "OK\n";
 
-    // Test 6: Expired nonce claims are removed as uploads happen
-    echo "  - Clean up expired nonce claims... ";
-    $claims = [
-        'expired' => [(string) (time() - 1), time(), false],
-        'unexpired, however old the file' => [(string) (time() + 60), time() - 5000, true],
-        'unreadable and older than 30 minutes' => ['', time() - 1801, false],
-        'unreadable but recent' => ['', time() - 60, true],
-    ];
-    foreach ($claims as $label => [$content, $mtime, $kept]) {
-        $file = NONCE_DIR . '/' . hash('sha256', $label);
-        file_put_contents($file, $content);
-        touch($file, $mtime);
-    }
-    ApiTestHelpers::assertSuccess(ApiTestHelpers::postFile($url(), $png, 'cleanup.png'), 'Upload accepted');
-    foreach ($claims as $label => [, , $kept]) {
-        ApiTestHelpers::assertEquals($kept, file_exists(NONCE_DIR . '/' . hash('sha256', $label)), "Claim {$label}: " . ($kept ? 'kept' : 'removed'));
-    }
-    $exp = (string) (time() + 300);
-    $nonce = bin2hex(random_bytes(16));
-    ApiTestHelpers::assertSuccess(ApiTestHelpers::postFile($url(['exp' => $exp, 'nonce' => $nonce]), $png, 'claim.png'), 'Upload accepted');
-    ApiTestHelpers::assertEquals($exp, @file_get_contents(NONCE_DIR . '/' . hash('sha256', $nonce)), 'Claim records the URL expiry');
-    echo "OK\n";
-
-    // Test 7: Only POST
+    // Test 6: Only POST
     echo "  - Reject other methods... ";
     $response = ApiTestHelpers::request('GET', $url());
     ApiTestHelpers::assertError($response, 405, 'GET rejected');
@@ -165,9 +137,6 @@ try {
     }
     @unlink($dir . '/out');
     @rmdir($dir);
-    foreach (glob(NONCE_DIR . '/*') ?: [] as $claim) {
-        @unlink($claim);
-    }
 }
 
 echo "All upload endpoint tests passed!\n";

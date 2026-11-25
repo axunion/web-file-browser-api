@@ -2,19 +2,19 @@ openapi: 3.0.3
 
 info:
   title: Web File Browser API
-  version: 2.0.0
+  version: 3.0.0
   description: |
-    File store behind a Cloudflare Worker. The Worker calls the management
-    endpoints (`/list`, `/rename`, `/move`, `/delete`); browsers call `/file`
-    and `/upload` through short-lived URLs the Worker signs. See
-    `docs/architecture.md` for the trust model and `docs/api-usage.md` for
-    signing examples.
+    File store for applications with their own backend. The backend calls the
+    management endpoints (`/list`, `/rename`, `/move`, `/delete`, `/url`)
+    with the API key; browsers call `/file` and `/upload` through
+    short-lived URLs that `/url` issues. See `docs/architecture.md` for the
+    trust model and `docs/api-usage.md` for examples.
 
-    Endpoints sit directly under the server's `PUBLIC_DIR` URL (`https://`
-    only); a trailing slash is accepted but is never part of the signed
-    `PATH`, and any other path returns 404. Every management endpoint is a
-    `POST` with a JSON object body (`Content-Type: application/json`, at most
-    64 KiB) signed with the Worker secret.
+    Endpoints sit directly under the URL the document root is served at
+    (`https://` only); a trailing slash is accepted, and any other path
+    returns 404. Every management endpoint is a `POST` with a JSON object body
+    (`Content-Type: application/json`, at most 64 KiB) and
+    `Authorization: Bearer <api_key>`.
 
     All endpoints return JSON. Every response includes a `status` field:
     - `"success"` — operation succeeded (HTTP 200)
@@ -23,25 +23,20 @@ info:
     `/file` returns the file itself (200, or 206 for a Range) instead of JSON,
     and JSON only for errors.
 
-    **Request signing**: send `X-Timestamp` (Unix seconds) and `X-Signature`
-    (lowercase hex `HMAC-SHA256(worker_secret, canonical)`), where
-    `canonical = "POST\n" + PATH + "\n" + X-Timestamp + "\n" + hex(SHA-256(body))`
-    and `PATH` is `/` plus the endpoint name (e.g. `/rename`, with no trailing
-    slash or query string). Requests more than 300 seconds from server time,
-    or with a signature that doesn't match the exact body bytes, fail with 401.
+    **API key**: a missing or wrong `Authorization: Bearer` header is a 401,
+    checked before the body is read.
 
     **Path parameter notes**:
     - `path` is always relative to the data root directory.
     - Empty string `""` refers to the root data directory.
-    - Use a `trash/` prefix in `path` (list endpoint only) to reference the trash directory.
+    - Use a `trash/` prefix in `path` to reference the trash directory: with `/list`,
+      and with `/file` (and `/url` for `endpoint: file`).
 
-    **Signed URLs** (`/file`, `/upload`): `sig` is lowercase hex
-    `HMAC-SHA256(url_secret, canonical)`, where `canonical` joins, with `\n`,
-    the method, the endpoint path (`/file` or `/upload`), and every other
-    query value in the order listed for that endpoint, exactly as sent
-    (after URL decoding). Any changed or missing value, a value sent as an
-    array (`path[]=`) or containing a control character, or an `exp` that has
-    passed or lies too far ahead is a 401.
+    **Signed URLs** (`/file`, `/upload`): issued by `/url`; their signature
+    format is internal to the server. Any changed or missing value, a value
+    sent as an array (`path[]=`) or containing a control character, or an
+    `exp` that has passed or lies too far ahead is a 401. A URL works any
+    number of times until `exp`.
 
     **Filename normalization**: whenever a file is stored at a new location
     (upload, move, delete), the extension is lowercased (`Photo.JPG` → `Photo.jpg`)
@@ -53,8 +48,7 @@ info:
     (upload, rename, move, delete), and are never served by `/file`.
 
 security:
-  - workerSignature: []
-    workerTimestamp: []
+  - apiKey: []
 
 paths:
   /file:
@@ -62,7 +56,7 @@ paths:
       summary: Download or display one file (signed URL)
       description: |
         Serves a stored file to a browser, e.g. as an `<img>` or `<video>`
-        source. Canonical string: `"GET\n/file\n" + path + "\n" + exp`.
+        source, through a URL issued by `/url`.
 
         Media (`image/*`, `video/*`, `audio/*`, `application/pdf`) is sent
         `inline`, everything else as an `attachment`. Every file is sent with
@@ -150,14 +144,12 @@ paths:
       summary: Upload one file (signed URL)
       description: |
         Stores one file from a browser `FormData` POST (a simple request, so
-        no preflight). Canonical string:
-        `"POST\n/upload\n" + path + "\n" + exp + "\n" + nonce + "\n" + max + "\n" + types`.
+        no preflight), through a URL issued by `/url`.
 
-        Each URL works once: the nonce is claimed before the file is
-        accepted, so a reused URL is a 401. A request with no `file` field is a
-        400 that leaves the URL unused; any request with one uses it, even if
-        the file is then rejected. Every response, errors included,
-        carries `Access-Control-Allow-Origin: <upload_origin>` and
+        A URL can be used any number of times until `exp`; each use stores a
+        new file, and a name conflict gets a `_N` suffix instead of an
+        overwrite. When `upload_origin` is configured, every response, errors
+        included, carries `Access-Control-Allow-Origin: <upload_origin>` and
         `Vary: Origin`. The MIME type is detected from content with `finfo`;
         the file extension is not trusted.
       security:
@@ -179,13 +171,6 @@ paths:
             Expiry (Unix seconds), in the future and at most 15 minutes ahead by the
             API host's clock, with no allowance for skew. Checked once the whole body
             has arrived, so it must cover the transfer.
-        - name: nonce
-          in: query
-          required: true
-          schema:
-            type: string
-            pattern: "^[0-9a-f]{32,128}$"
-          description: At least 16 random bytes, lowercase hex.
         - name: max
           in: query
           required: true
@@ -243,6 +228,108 @@ paths:
               example:
                 status: success
                 filename: photo_1.jpg
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  /url:
+    post:
+      summary: Issue a signed URL for /file or /upload
+      description: |
+        Returns a URL the backend hands to a browser. `path` is checked for
+        traversal and control characters now; whether it names an existing
+        file or directory is checked when the URL is used.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - endpoint
+              properties:
+                endpoint:
+                  type: string
+                  enum:
+                    - file
+                    - upload
+                path:
+                  type: string
+                  default: ""
+                  description: >
+                    For `file`, the file (relative to the data root, or `trash/…`).
+                    For `upload`, the target directory ("" for the root). Its parent
+                    directory must exist.
+                  example: "photos/cat.jpg"
+                expires_in:
+                  type: integer
+                  minimum: 1
+                  description: >
+                    Lifetime in seconds: at most 86400 for `file` (default 3600) and
+                    900 for `upload` (default 900). An upload's expiry is checked
+                    once the whole body has arrived, so it must cover the transfer.
+                max_size:
+                  type: integer
+                  minimum: 1
+                  maximum: 104857600
+                  description: Upload only; size limit in bytes (default 104857600, 100 MiB).
+                types:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - image/jpeg
+                      - image/png
+                      - image/webp
+                      - image/heic
+                      - image/heif
+                      - application/pdf
+                      - video/mp4
+                      - video/webm
+                      - video/quicktime
+                      - application/zip
+                      - audio/mpeg
+                      - audio/ogg
+                      - audio/mp4
+                      - audio/x-m4a
+                      - audio/wav
+                      - audio/x-wav
+                  description: Upload only; allowed MIME types (default, or empty, for all).
+      responses:
+        "200":
+          description: Signed URL issued.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/StatusSuccess"
+                  - type: object
+                    required:
+                      - method
+                      - url
+                      - expires_at
+                    properties:
+                      method:
+                        type: string
+                        enum:
+                          - GET
+                          - POST
+                      url:
+                        type: string
+                        description: Relative to the API base URL; join it as `<base>/<url>`.
+                      expires_at:
+                        type: integer
+                        description: Expiry in Unix seconds.
+              example:
+                status: success
+                method: GET
+                url: "file?path=photos%2Fcat.jpg&exp=1764000000&sig=3f2a…"
+                expires_at: 1764000000
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -469,25 +556,15 @@ paths:
 
 components:
   securitySchemes:
-    workerSignature:
-      type: apiKey
-      in: header
-      name: X-Signature
-      description: >
-        Lowercase hex HMAC-SHA256 of the canonical request string with the
-        Worker secret (see the API description).
-    workerTimestamp:
-      type: apiKey
-      in: header
-      name: X-Timestamp
-      description: Unix time in seconds; must be within 300 seconds of server time.
+    apiKey:
+      type: http
+      scheme: bearer
+      description: The `api_key` from the server's `config.php`.
     signedUrl:
       type: apiKey
       in: query
       name: sig
-      description: >
-        HMAC-SHA256 with the URL secret over the endpoint's canonical string
-        (see the API description).
+      description: Signature of a URL issued by `/url`.
 
   schemas:
     StatusSuccess:
@@ -560,7 +637,8 @@ components:
       description: |
         Invalid input. Possible causes:
         - Body is not a JSON object, or `Content-Type` is not `application/json`
-        - A parameter is not a string
+        - A parameter has the wrong type (strings everywhere, except the
+          integers and list `/url` takes)
         - Path traversal attempt (e.g. `../`)
         - Null byte in a parameter
         - Required parameter is empty or missing
@@ -569,8 +647,9 @@ components:
         - Filename conflict — only for `/rename` (other endpoints auto-resolve)
         - `/upload`: no single file in the `file` field (also the result when the
           body exceeds PHP's `post_max_size`), a type outside the
-          allowed list, or a signed `nonce`, `max`, or `types` that is malformed
-          or outside the server's limits
+          allowed list, or a signed `max` or `types` outside the server's limits
+        - `/url`: an unknown `endpoint`, or an `expires_in`, `max_size`, or
+          `types` outside its limits
         - `/file`: a dot-name such as `.seq_lock`
       content:
         application/json:
@@ -579,8 +658,8 @@ components:
 
     Unauthorized:
       description: >
-        Missing, malformed, expired, or mismatched signature, or an upload URL
-        that was already used. The message is always `Unauthorized.` and
+        Missing or wrong API key, or a missing, malformed, expired, or
+        mismatched URL signature. The message is always `Unauthorized.` and
         doesn't say which check failed.
       content:
         application/json:
@@ -603,8 +682,8 @@ components:
     PayloadTooLarge:
       description: >
         Management request body larger than 64 KiB, or an upload larger than
-        its signed `max`. Bodies over the web server's limit (64 KiB, or about
-        101 MiB for `/upload`) are refused by `public/.htaccess`
+        its signed `max`. Bodies over the web server's limit (about 101 MiB)
+        are refused by `public/.htaccess`
         (`LimitRequestBody`) before PHP runs, so their body is the web
         server's HTML error page rather than an `ErrorResponse`.
       content:

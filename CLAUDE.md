@@ -3,7 +3,7 @@
 ## Project
 
 Security-first, framework-free PHP (>=8.2) file-management API. Look things up rather
-than relying on this file: `docs/architecture.md` (target design and migration phases),
+than relying on this file: `docs/architecture.md` (design, reasoning, accepted risks),
 `README.md` (server layout, `config.php`, test commands), `docs/openapi.yaml` (endpoint
 contract), `src/bootstrap.php` (config loading, request helpers, exception-to-status
 mapping), `src/router.php` (routes), and any `src/endpoints/*.php` (endpoint pattern).
@@ -14,22 +14,25 @@ mapping), `src/router.php` (routes), and any `src/endpoints/*.php` (endpoint pat
 - Validate filenames with `PathSecurity::validateFileName()` before any create/rename
 - Verify MIME types via `finfo` (content analysis) — never trust file extensions
 - Verify uploads with `is_uploaded_file()` before moving
-- Read request parameters only through `jsonInput()` (management bodies) or
-  `queryInput()` (signed URLs), never `$_GET`/`$_POST`; pass `$_FILES` entries to
+- Read request parameters only through `jsonInput()`/`jsonBody()` (management bodies)
+  or `queryInput()` (signed URLs), never `$_GET`/`$_POST`; pass `$_FILES` entries to
   `UploadValidator`, checking only their shape in the endpoint
 - Never expose internal filesystem paths in responses or error messages
-- Nothing but `public/` is served: code, `config.php`, and stored files stay in
-  `APP_DIR` outside the document root, and storage paths come only from `config.php`
+- Nothing but `public/` is served: the document root is `APP_DIR/public/`, and code,
+  `config.php`, and stored files sit beside it; storage is always `storage/` beside
+  `config.php`, never a configurable path
 - Every request is authenticated before an endpoint runs, by the route's entry in
-  `ROUTES` in `src/router.php`: the Worker signature for management requests, a signed
-  URL for `/file` and `/upload`; every secret and configuration check fails closed
+  `ROUTES` in `src/router.php`: the Bearer API key for management requests and `/url`, a
+  signed URL issued by `/url` for `/file` and `/upload`; every secret and configuration
+  check fails closed
 
 ## Conventions
 
 - New endpoint: `src/endpoints/{name}.php`, mirroring an existing one, plus its name in
   `ROUTES` in `src/router.php`. Update `docs/openapi.yaml` in the same commit whenever
   an endpoint's parameters, responses, errors, or constraints change, and
-  `docs/api-usage.md` when signing, request patterns, limits, or collision handling change.
+  `docs/api-usage.md` when authentication, request patterns, limits, or collision
+  handling change.
 - Every PHP file: `declare(strict_types=1)`, explicit parameter/return types, PSR-12.
   Validate inputs early and throw for invalid states.
 
@@ -39,10 +42,11 @@ Run everything (unit, API, PHPStan level 8) with the `test` skill, which also de
 PHP runtime. Unit tests go in `test/{ClassName}.test.php`, API tests in
 `test-api/{endpoint-name}.test.php`; cover success, error, and path-traversal cases. In
 API tests, require `TestSetup.php` before `ApiTestHelpers.php` and send requests with
-`ApiTestHelpers::signedPost()` (management) or `signedUrl()` with `request()` or
-`postFile()` (`/file`, `/upload`). Check `public/.htaccess` changes on Apache: the
-built-in test server ignores it. Don't persist a throwaway check written only to
-confirm one change; keep a regression test only for a flow with evidence it can break.
+`ApiTestHelpers::apiPost()` (management) or a signed URL, from `/url` or built with
+`signedUrl()`, with `request()` or `postFile()` (`/file`, `/upload`).
+Check `public/.htaccess` changes on Apache: the built-in test server ignores it. Don't
+persist a throwaway check written only to confirm one change; keep a regression test
+only for a flow with evidence it can break.
 
 ## Subagents
 

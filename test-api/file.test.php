@@ -112,7 +112,7 @@ try {
         'expired' => $url('file-test/notes.txt', time() - 1),
         'expiring now' => $url('file-test/notes.txt', time()),
         'more than 24 hours ahead' => $url('file-test/notes.txt', time() + 86400 + 60),
-        'signed with the Worker secret' => $url('file-test/notes.txt', null, (string) (require __DIR__ . '/config.php')['worker_secret']),
+        'signed with the API key itself' => $url('file-test/notes.txt', null, (string) (require __DIR__ . '/config.php')['api_key']),
         'path altered' => str_replace('notes.txt', 'pixel.png', $good),
         'exp altered' => preg_replace('/exp=(\d+)/', 'exp=' . (time() + 7200), $good),
         'signature missing' => preg_replace('/&sig=[0-9a-f]+/', '', $good),

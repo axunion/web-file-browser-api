@@ -39,35 +39,29 @@ final class ApiTestHelpers
     }
 
     /**
-     * Send a JSON POST signed with the test Worker secret, as the Cloudflare
-     * Worker would. An empty payload is sent as {}.
+     * Send a JSON POST with the test API key, as a backend would. An empty
+     * payload is sent as {}.
      *
      * @param array<string, mixed> $payload
      * @return ApiResponse
      */
-    public static function signedPost(string $endpoint, array $payload = [], ?int $timestamp = null, ?string $secret = null): array
+    public static function apiPost(string $endpoint, array $payload = [], ?string $apiKey = null): array
     {
         $body = json_encode($payload === [] ? new stdClass() : $payload, JSON_THROW_ON_ERROR);
 
-        return self::request('POST', $endpoint, $body, self::signatureHeaders($endpoint, $body, $timestamp, $secret));
+        return self::request('POST', $endpoint, $body, self::authHeaders($apiKey));
     }
 
     /**
-     * Headers a Worker sends with a signed request (docs/architecture.md,
-     * "Request signing"); tests tamper with them to check rejection.
+     * Headers of a management request; tests tamper with them to check rejection.
      *
      * @return array<string, string>
      */
-    public static function signatureHeaders(string $endpoint, string $body, ?int $timestamp = null, ?string $secret = null): array
+    public static function authHeaders(?string $apiKey = null): array
     {
-        $ts = (string) ($timestamp ?? time());
-        $path = '/' . trim((string) parse_url($endpoint, PHP_URL_PATH), '/');
-        $canonical = "POST\n{$path}\n{$ts}\n" . hash('sha256', $body);
-
         return [
             'Content-Type' => 'application/json',
-            'X-Timestamp' => $ts,
-            'X-Signature' => hash_hmac('sha256', $canonical, $secret ?? self::configValue('worker_secret')),
+            'Authorization' => 'Bearer ' . ($apiKey ?? self::configValue('api_key')),
         ];
     }
 
@@ -115,15 +109,16 @@ final class ApiTestHelpers
     }
 
     /**
-     * Build a signed URL (path and query) for /file or /upload, as the Worker
-     * would, signed with the test URL secret unless another is given.
+     * Build a signed URL (path and query) for /file or /upload, as POST /url
+     * would, signed with the key derived from the test API key unless another
+     * is given. Lets tests craft URLs /url refuses to issue (expired, too long).
      *
      * @param array<string, string> $fields Signed query fields in canonical order
      */
     public static function signedUrl(string $method, string $name, array $fields, ?string $secret = null): string
     {
         $canonical = implode("\n", [$method, '/' . $name, ...array_values($fields)]);
-        $sig = hash_hmac('sha256', $canonical, $secret ?? self::configValue('url_secret'));
+        $sig = hash_hmac('sha256', $canonical, $secret ?? hash_hmac('sha256', 'signed-url', self::configValue('api_key')));
 
         return '/' . $name . '?' . http_build_query($fields + ['sig' => $sig], '', '&', PHP_QUERY_RFC3986);
     }

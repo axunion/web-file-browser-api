@@ -1,18 +1,11 @@
 DirectoryIndex index.php
 Options -Indexes
 
-# Management requests are JSON of at most 64 KiB (MAX_JSON_BODY); refusing
-# larger bodies here keeps PHP from buffering or parsing them at all. Only
-# /upload takes more: Config::UPLOAD_MAX_SIZE (100 MiB) plus 1 MiB of multipart
-# overhead. PHP writes an upload to disk before any signature can be checked,
-# so the raised limit applies only to requests shaped like a signed upload URL
-# (exp, nonce, and sig in their exact formats); anything else stays at 64 KiB.
-# Matched on the original request line: by the time the body is read, the
-# rewrite below has already turned the URI into /index.php.
-LimitRequestBody 65536
-<If "%{THE_REQUEST} =~ m#^POST [^ ?\x23]*/upload/?\?(?=(?:[^ ]*&)?exp=[0-9]{1,12}(?:&| ))(?=(?:[^ ]*&)?nonce=[0-9a-f]{32,128}(?:&| ))(?=(?:[^ ]*&)?sig=[0-9a-f]{64}(?:&| ))[^ ]* HTTP/#">
-    LimitRequestBody 105906176
-</If>
+# One limit for every request: Config::UPLOAD_MAX_SIZE (100 MiB) plus 1 MiB of
+# multipart overhead. PHP receives any body up to this size before the API key
+# or signature is checked (an accepted risk, docs/architecture.md); management
+# bodies over MAX_JSON_BODY are then refused with 413.
+LimitRequestBody 105906176
 
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
@@ -34,6 +27,13 @@ FilterProtocol COMPRESS DEFLATE change=yes;byteranges=no
 RewriteEngine On
 
 #
+# Under CGI/FastCGI, Apache drops the Authorization header unless it is passed
+# on explicitly; PHP then sees it as REDIRECT_HTTP_AUTHORIZATION.
+#
+RewriteCond %{HTTP:Authorization} .
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+#
 # http -> https
 #
 RewriteCond %{HTTPS} off
@@ -42,7 +42,7 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
 #
 # Every request goes to the front controller, including requests for files
-# that exist here (app-path.php, this file)
+# that exist here (this file)
 #
 RewriteRule ^index\.php$ - [L]
 RewriteRule ^ index.php [L]

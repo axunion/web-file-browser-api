@@ -7,7 +7,8 @@ declare(strict_types=1);
  */
 final class PathSecurity
 {
-    private const LOCK_FILENAME = '.seq_lock';
+    /** Per-directory lock that serializes choosing or taking a name (upload, move, rename). */
+    public const LOCK_FILENAME = '.seq_lock';
 
     /**
      * Resolve a user-supplied path within a given base directory safely.

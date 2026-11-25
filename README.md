@@ -1,9 +1,9 @@
 # Web File Browser API
 
 A security-first, framework-free PHP file store: list, rename, move, delete (to trash),
-upload, and download. It runs on shared hosting behind a Cloudflare Worker, which signs
-every management request and every browser-facing URL; see
-[`docs/architecture.md`](docs/architecture.md).
+upload, and download. Any backend you run (a Cloudflare Worker, a Node or PHP server, a
+script) calls it with an API key and hands browsers short-lived signed URLs it issues;
+see [`docs/architecture.md`](docs/architecture.md).
 
 ## Requirements
 
@@ -13,64 +13,62 @@ every management request and every browser-facing URL; see
 - Apache with `.htaccess` overrides and `mod_rewrite` enabled (`AllowOverride All`:
   `LimitRequestBody` in `public/.htaccess` needs it), so every request reaches
   `index.php`
+- A host that lets the document root point at `APP_DIR/public/`, with `APP_DIR` outside
+  every document root on the host (no other domain or alias may serve it)
 
 ## API
 
-Management endpoints are Worker-signed `POST`s with a JSON body; `/file` and `/upload` are
-called by browsers through URLs the Worker signs. Responses are JSON with a `status` field
-(`success` or `error`), except a successful `/file`, which is the file itself.
+Management endpoints are `POST`s with a JSON body and `Authorization: Bearer <api_key>`,
+called by your backend; `/file` and `/upload` are called by browsers through URLs that
+`/url` issues. Responses are JSON with a `status` field (`success` or `error`), except a
+successful `/file`, which is the file itself.
 
 | Path | Caller | Description |
 |------|--------|-------------|
-| `/list` | Worker | List directory contents |
-| `/rename` | Worker | Rename a file or directory |
-| `/move` | Worker | Move a file or directory |
-| `/delete` | Worker | Move a file or directory to trash |
+| `/list` | Backend | List directory contents |
+| `/rename` | Backend | Rename a file or directory |
+| `/move` | Backend | Move a file or directory |
+| `/delete` | Backend | Move a file or directory to trash |
+| `/url` | Backend | Issue a signed URL for `/file` or `/upload` |
 | `/file` | Browser | Download or display one file (Range supported) |
-| `/upload` | Browser | Upload one file; each URL works once |
+| `/upload` | Browser | Upload one file |
 
 - Spec: [`docs/openapi.yaml`](docs/openapi.yaml) (viewable in [Swagger Editor](https://editor.swagger.io/))
-- Worker guide with the signing schemes and examples: [`docs/api-usage.md`](docs/api-usage.md)
+- Integration guide with examples: [`docs/api-usage.md`](docs/api-usage.md)
 
 ## Deployment
 
-Only the front controller is inside the document root; code, configuration, and stored
-files live outside it, so no stored file is reachable by URL.
+The document root is `APP_DIR/public/`; code, configuration, and stored files sit beside
+it, so no stored file is reachable by URL.
 
 ```
-APP_DIR/            outside the document root
+APP_DIR/
   src/              deployed from src/
+  public/           deployed from public/; point the document root here
   config.php        placed by hand (see Configuration)
-  storage/data/     created by hand, writable by the web server
-  storage/trash/    created by hand, writable by the web server
-  storage/nonces/   created by hand, writable by the web server
-PUBLIC_DIR/         deployed from public/; the API is served at its URL
-  index.php
-  app-path.php      generated at deploy
-  .htaccess
+  storage/          created on first request, writable by the web server
 ```
 
 Pushing to `main` deploys via FTP (GitHub Actions) after tests pass. Required repository
-secrets: `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`, `APP_DIR` and `PUBLIC_DIR` (FTP
-paths, each ending in `/`), and `APP_RELATIVE_PATH` (the filesystem path from
-`PUBLIC_DIR` to `APP_DIR`, e.g. `../../app`). A manual dry run is available under
-**Actions → Deploy → Run workflow**.
+secrets: `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`, and `APP_DIR` (FTP path, ending
+in `/`). A manual dry run is available under **Actions → Deploy → Run workflow**.
 
 When moving from the earlier layout (`PUBLIC_DIR/api/`, `PUBLIC_DIR/data/`,
-`SRC_DIR`), do it in this order, since the old endpoints still run with their old
-optional API key if anything makes them reachable:
+`SRC_DIR`), use a new `APP_DIR` outside the old `PUBLIC_DIR` and do it in this order,
+since the old endpoints still run with their old optional API key while reachable:
 
-1. Move `PUBLIC_DIR/data/` and `PUBLIC_DIR/trash/` into `APP_DIR/storage/`.
-2. Delete `PUBLIC_DIR/api/` and the old `SRC_DIR`.
-3. Check that `<PUBLIC_DIR URL>/api/list/` answers with this API's JSON 404.
-
-Only then remove `src/config.local.php` if it is still on the server; nothing reads it
-any more.
+1. Deploy to the new `APP_DIR` and place `config.php`. Nothing serves it yet, so no
+   request creates `storage/`.
+2. Create `APP_DIR/storage/` and move `PUBLIC_DIR/data/` and `PUBLIC_DIR/trash/` into
+   it, so that it holds `data/` and `trash/` directly.
+3. Point the document root at `APP_DIR/public/`.
+4. Delete `PUBLIC_DIR/api/`, the old `SRC_DIR`, and `src/config.local.php`.
 
 ### Configuration
 
 Copy `config.example.php` to `APP_DIR/config.php` on the server (it is gitignored and
-never deployed):
+never deployed by the workflow; use SFTP or the host's file manager if you can, since
+plain FTP sends the key in cleartext):
 
 ```php
 <?php
@@ -78,24 +76,23 @@ never deployed):
 declare(strict_types=1);
 
 return [
-    'data_dir'      => __DIR__ . '/storage/data',
-    'trash_dir'     => __DIR__ . '/storage/trash',
-    'nonce_dir'     => __DIR__ . '/storage/nonces',
+    'api_key'       => '', // e.g. bin2hex(random_bytes(32))
     'upload_origin' => 'https://app.example.com',
-    'worker_secret' => '', // e.g. bin2hex(random_bytes(32))
-    'url_secret'    => '', // a second, different value
 ];
 ```
 
-- `data_dir`, `trash_dir`, `nonce_dir`: required, writable by the web server. If any is
-  missing or not a directory, or two are the same directory or nested, every request
-  fails with 500. `nonce_dir` holds claims for used upload URLs and cleans itself up.
-- `upload_origin`: required; the app's origin (`https://host[:port]`, no path), the only
-  one allowed to read `/upload` responses.
-- `worker_secret`, `url_secret`: required, at least 32 characters, and different from each
-  other; until they are, every request fails with 500. The Worker holds the same values
-  (`docs/api-usage.md`): `worker_secret` signs its requests, and `url_secret` signs
-  browser-facing URLs.
+- `api_key`: required, at least 32 printable ASCII characters without spaces; until it
+  is, every request fails with 500. Callers send it as
+  `Authorization: Bearer <api_key>`. It also derives the key that signs URLs, so
+  changing it revokes every issued URL.
+- `upload_origin`: optional; the browser origin (`https://host[:port]`, no path) allowed
+  to read `/upload` responses. Without it, uploads still work but the browser can't read
+  the stored filename.
+
+Files are stored in `storage/data/` and `storage/trash/` beside `config.php`, created on
+the first request with owner-only permissions, together with a `storage/.htaccess` that
+denies direct access. If they can't be, or `config.php` or storage is inside the
+document root, every request fails with 500.
 
 ## Development
 
@@ -107,7 +104,7 @@ composer install && vendor/bin/phpstan analyse --memory-limit=512M  # PHPStan le
 
 Individual API tests can also be run directly, e.g. `php test-api/rename.test.php`.
 They load `test-api/config.php` through the `APP_CONFIG` environment variable and store
-files under `test-api/storage/`, so a local `config.php` never affects them.
+files under `test-api/storage/` beside it, so a local `config.php` never affects them.
 
 To run the API locally, the repository root acts as `APP_DIR`: copy `config.example.php`
 to `config.php`, then `php -S localhost:8000 -t public public/index.php`.

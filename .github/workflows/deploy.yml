@@ -32,8 +32,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       APP_DIR: ${{ secrets.APP_DIR }}
-      PUBLIC_DIR: ${{ secrets.PUBLIC_DIR }}
-      APP_RELATIVE_PATH: ${{ secrets.APP_RELATIVE_PATH }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -41,23 +39,12 @@ jobs:
       # An empty or unterminated FTP path would silently upload to the wrong place.
       - name: Check deploy secrets
         run: |
-          for name in APP_DIR PUBLIC_DIR; do
-            value=$(printenv "$name")
-            case "$value" in
-              */) ;;
-              *) echo "$name secret must be set and end in /" >&2; exit 1 ;;
-            esac
-          done
+          case "$APP_DIR" in
+            */) ;;
+            *) echo "APP_DIR secret must be set and end in /" >&2; exit 1 ;;
+          esac
 
-      # index.php finds APP_DIR through this file; the committed copy only
-      # fits the repository layout.
-      - name: Generate app-path.php
-        run: |
-          test -n "$APP_RELATIVE_PATH" || { echo "APP_RELATIVE_PATH secret is not set" >&2; exit 1; }
-          php -r 'echo "<?php\n\ndeclare(strict_types=1);\n\nreturn " . var_export(getenv("APP_RELATIVE_PATH"), true) . ";\n";' > public/app-path.php
-          php -l public/app-path.php
-
-      - name: Upload src to APP_DIR
+      - name: Upload src to APP_DIR/src
         uses: SamKirkland/FTP-Deploy-Action@v4.3.6
         with:
           log-level: standard
@@ -68,7 +55,7 @@ jobs:
           server-dir: ${{ env.APP_DIR }}src/
           dry-run: ${{ github.event.inputs['dry-run'] == 'true' }}
 
-      - name: Upload public to PUBLIC_DIR
+      - name: Upload public to APP_DIR/public
         uses: SamKirkland/FTP-Deploy-Action@v4.3.6
         with:
           log-level: standard
@@ -76,5 +63,5 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           local-dir: ./public/
-          server-dir: ${{ env.PUBLIC_DIR }}
+          server-dir: ${{ env.APP_DIR }}public/
           dry-run: ${{ github.event.inputs['dry-run'] == 'true' }}

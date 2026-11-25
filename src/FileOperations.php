@@ -101,16 +101,32 @@ final class FileOperations
         $srcPath = $realDir . $currentName;
         $dstPath = $realDir . $newName;
 
-        if (!file_exists($srcPath)) {
-            throw new RuntimeException('The requested item was not found.');
+        // Hold the directory's naming lock, as PathSecurity::constructSequentialFilePath()
+        // does, so an upload or move cannot claim $newName between the check and
+        // rename() and then be overwritten.
+        $fp = fopen($realDir . PathSecurity::LOCK_FILENAME, 'c');
+
+        if ($fp === false) {
+            throw new RuntimeException('Failed to create lock file.');
         }
 
-        if (file_exists($dstPath)) {
-            throw new RuntimeException('Target name already exists.');
-        }
+        flock($fp, LOCK_EX);
 
-        if (!@rename($srcPath, $dstPath)) {
-            throw new RuntimeException('Failed to rename the requested item.');
+        try {
+            if (!file_exists($srcPath)) {
+                throw new RuntimeException('The requested item was not found.');
+            }
+
+            if (file_exists($dstPath)) {
+                throw new RuntimeException('Target name already exists.');
+            }
+
+            if (!@rename($srcPath, $dstPath)) {
+                throw new RuntimeException('Failed to rename the requested item.');
+            }
+        } finally {
+            flock($fp, LOCK_UN);
+            fclose($fp);
         }
 
         return realpath($dstPath) ?: $dstPath;

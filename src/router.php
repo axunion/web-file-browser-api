@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 // Endpoint names map to src/endpoints/{name}.php. Only names in this list are
 // ever included, so no part of the request reaches the include path. Each name
-// maps to how it is authenticated: a Worker-signed JSON POST, or a signed URL
-// with its method, maximum lifetime in seconds, and signed query fields in
+// maps to how it is authenticated: a JSON POST carrying the API key, or a signed
+// URL with its method, maximum lifetime in seconds, and signed query fields in
 // canonical order (docs/architecture.md, "Signed URLs").
 const ROUTES = [
-    'list'   => 'worker',
-    'rename' => 'worker',
-    'move'   => 'worker',
-    'delete' => 'worker',
+    'list'   => 'key',
+    'rename' => 'key',
+    'move'   => 'key',
+    'delete' => 'key',
+    'url'    => 'key',
     'file'   => ['GET', 86400, ['path', 'exp']],
-    'upload' => ['POST', 900, ['path', 'exp', 'nonce', 'max', 'types']],
+    'upload' => ['POST', 900, ['path', 'exp', 'max', 'types']],
 ];
 
 /**
@@ -56,8 +57,8 @@ function dispatchRequest(): void
 
     $route = ROUTES[$name];
 
-    if ($route === 'worker') {
-        requireWorkerSignature($name);
+    if ($route === 'key') {
+        requireApiKey();
     } else {
         requireSignedUrl($name, ...$route);
     }
@@ -65,13 +66,21 @@ function dispatchRequest(): void
     require __DIR__ . '/endpoints/' . $name . '.php';
 }
 
-// Nothing below runs unsigned: a Worker request must be a signed JSON POST of at
-// most MAX_JSON_BODY bytes.
-function requireWorkerSignature(string $name): void
+// Nothing below runs without the API key: a management request must be a JSON
+// POST of at most MAX_JSON_BODY bytes with `Authorization: Bearer <api_key>`.
+function requireApiKey(): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         header('Allow: POST');
         sendError('Method not allowed.', 405);
+    }
+
+    // Apache under CGI/FastCGI passes the header only through the rewrite in
+    // public/.htaccess, which exposes it as REDIRECT_HTTP_AUTHORIZATION.
+    $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+
+    if (!is_string($authorization) || !isApiKeyValid((string) configValue('api_key'), $authorization)) {
+        sendError('Unauthorized.', 401);
     }
 
     $declaredLength = $_SERVER['CONTENT_LENGTH'] ?? '';
@@ -79,33 +88,22 @@ function requireWorkerSignature(string $name): void
     if ((is_numeric($declaredLength) && (int) $declaredLength > MAX_JSON_BODY) || strlen(requestBody()) > MAX_JSON_BODY) {
         sendError('Request body too large.', 413);
     }
-
-    $valid = isRequestSignatureValid(
-        (string) configValue('worker_secret'),
-        '/' . $name,
-        is_string($_SERVER['HTTP_X_TIMESTAMP'] ?? null) ? $_SERVER['HTTP_X_TIMESTAMP'] : '',
-        is_string($_SERVER['HTTP_X_SIGNATURE'] ?? null) ? $_SERVER['HTTP_X_SIGNATURE'] : '',
-        requestBody(),
-        time()
-    );
-
-    if (!$valid) {
-        sendError('Unauthorized.', 401);
-    }
 }
 
 /**
  * A signed URL must use its method and carry a valid, unexpired signature over
- * its fields. /upload is read by the app's origin, so its responses, errors
- * included, carry that origin's CORS header; nothing else does.
+ * its fields. When upload_origin is set, /upload responses, errors included,
+ * carry that origin's CORS header so the app can read them; nothing else does.
  *
  * @param non-empty-string $method
  * @param list<string> $fields
  */
 function requireSignedUrl(string $name, string $method, int $maxTtl, array $fields): void
 {
-    if ($name === 'upload') {
-        header('Access-Control-Allow-Origin: ' . configValue('upload_origin'));
+    $uploadOrigin = configValue('upload_origin');
+
+    if ($name === 'upload' && $uploadOrigin !== null) {
+        header('Access-Control-Allow-Origin: ' . $uploadOrigin);
         header('Vary: Origin');
     }
 
@@ -131,7 +129,7 @@ function requireSignedUrl(string $name, string $method, int $maxTtl, array $fiel
     }
 
     $valid = isSignedUrlValid(
-        (string) configValue('url_secret'),
+        urlSecret(),
         [$method, '/' . $name, ...$values],
         $exp,
         $signature,

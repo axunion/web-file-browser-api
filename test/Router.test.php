@@ -14,7 +14,8 @@ assertEquals('rename', routeName('/rename/', '/index.php'), 'routeName: endpoint
 assertEquals('list', routeName('/list/?path=a%2Fb', '/index.php'), 'routeName: query string ignored');
 assertEquals(null, routeName('/', '/index.php'), 'routeName: root is not an endpoint');
 assertEquals(null, routeName('/index.php', '/index.php'), 'routeName: front controller is not an endpoint');
-assertEquals(null, routeName('/app-path.php', '/index.php'), 'routeName: app-path.php is not an endpoint');
+assertEquals(null, routeName('/config.php', '/index.php'), 'routeName: config.php is not an endpoint');
+assertEquals('url', routeName('/url', '/index.php'), 'routeName: URL issuing endpoint');
 assertEquals(null, routeName('/nope', '/index.php'), 'routeName: unknown name rejected');
 assertEquals(null, routeName('/List', '/index.php'), 'routeName: names are case-sensitive');
 assertEquals(null, routeName('/list//', '/index.php'), 'routeName: doubled slash rejected');

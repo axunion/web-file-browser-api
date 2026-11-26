@@ -128,7 +128,10 @@ final class PathSecurity
             throw new PathException('Failed to create lock file.');
         }
 
-        flock($fp, LOCK_EX);
+        if (!flock($fp, LOCK_EX)) {
+            fclose($fp);
+            throw new PathException('Failed to acquire lock.');
+        }
 
         try {
             if (file_exists($candidate)) {

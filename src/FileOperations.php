@@ -110,7 +110,10 @@ final class FileOperations
             throw new RuntimeException('Failed to create lock file.');
         }
 
-        flock($fp, LOCK_EX);
+        if (!flock($fp, LOCK_EX)) {
+            fclose($fp);
+            throw new RuntimeException('Failed to acquire lock.');
+        }
 
         try {
             if (!file_exists($srcPath)) {

@@ -163,7 +163,8 @@ const data = await callApi(env, "rename", {
 ### Delete a file or directory (move to trash)
 
 This is a **soft delete** — items are moved to the trash directory, not permanently
-removed. The API has no restore endpoint; trash can only be listed.
+removed. The API has no restore endpoint; the trash can only be listed and its files
+downloaded (`.trash/` paths).
 
 ```js
 const data = await callApi(env, "delete", { path: "documents", name: "old-report.pdf" });

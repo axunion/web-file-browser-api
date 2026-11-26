@@ -456,7 +456,8 @@ paths:
       description: |
         Moves a file or directory to the trash directory. This is a **soft
         delete** — the item is not permanently removed. There is no restore
-        endpoint; trash can only be listed via `/list`.
+        endpoint; the trash can only be listed (`/list`) and its files downloaded
+        (`/file`, through `/url`), with `.trash/` paths.
 
         If an item with the same name already exists in trash, a sequential suffix
         is appended automatically (e.g. `file_1.txt`). The `filename` field in

@@ -31,7 +31,7 @@ echo "OK\n";
 echo "  - Reject path traversal attempt... ";
 $response = ApiTestHelpers::apiPost('/list/', ['path' => '../../../etc']);
 ApiTestHelpers::assertError($response, 400, 'Path traversal rejected');
-foreach (['..', 'trash/..'] as $dotDotPath) {
+foreach (['..', '.trash/..'] as $dotDotPath) {
     $response = ApiTestHelpers::apiPost('/list/', ['path' => $dotDotPath]);
     ApiTestHelpers::assertError($response, 400, "Trailing dot-dot rejected ({$dotDotPath})");
 }
@@ -73,10 +73,29 @@ echo "  - List trash directory... ";
 $trashDir = __DIR__ . '/storage/trash';
 $trashTestFile = $trashDir . '/list-test-trash-item.txt';
 file_put_contents($trashTestFile, 'trash content');
-$response = ApiTestHelpers::apiPost('/list/', ['path' => 'trash']);
+$response = ApiTestHelpers::apiPost('/list/', ['path' => '.trash']);
 ApiTestHelpers::assertSuccess($response, 'Trash listing');
-ApiTestHelpers::assertArrayHasKey('list', $response['json'], 'Trash response has list key');
+ApiTestHelpers::assertTrue(
+    in_array(['type' => 'file', 'name' => 'list-test-trash-item.txt'], $response['json']['list'] ?? [], true),
+    'Trash listing shows the trashed item'
+);
 @unlink($trashTestFile);
+echo "OK\n";
+
+// Test 7b: A data folder named "trash" is listed as itself, not as the trash
+echo "  - List a data folder named trash... ";
+$dataTrashDir = __DIR__ . '/storage/data/trash';
+@mkdir($dataTrashDir);
+file_put_contents($dataTrashDir . '/list-test-data-item.txt', 'data content');
+$response = ApiTestHelpers::apiPost('/list/', ['path' => 'trash']);
+ApiTestHelpers::assertSuccess($response, 'Data folder named trash listing');
+ApiTestHelpers::assertEquals(
+    [['type' => 'file', 'name' => 'list-test-data-item.txt']],
+    $response['json']['list'] ?? null,
+    'Data folder named trash shows its own contents'
+);
+@unlink($dataTrashDir . '/list-test-data-item.txt');
+@rmdir($dataTrashDir);
 echo "OK\n";
 
 // Test 8: Reject array path parameter with 400 (not 500)

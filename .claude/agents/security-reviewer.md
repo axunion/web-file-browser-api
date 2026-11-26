@@ -46,7 +46,7 @@ still be exploited.
 3. **Reuse cannot overwrite.** A signed upload URL works until it expires, so every use
    must store a new file; look for check-then-act races around sequential naming.
 4. **Filesystem escapes.** Traversal through encoded, Unicode-normalized, or backslash
-   forms; symlinks inside storage; `trash/` prefixes reaching outside trash; a resolved
+   forms; symlinks inside storage; `.trash/` prefixes reaching outside trash; a resolved
    path used after the filesystem may have changed.
 5. **Response handling.** User-controlled values in headers (`Content-Disposition`
    filenames need RFC 6266 encoding; CR/LF injection); `Range` parsing (multiple ranges,

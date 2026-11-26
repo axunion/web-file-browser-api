@@ -29,8 +29,9 @@ info:
     **Path parameter notes**:
     - `path` is always relative to the data root directory.
     - Empty string `""` refers to the root data directory.
-    - Use a `trash/` prefix in `path` to reference the trash directory: with `/list`,
-      and with `/file` (and `/url` for `endpoint: file`).
+    - Use a `.trash/` prefix in `path` to reference the trash directory: with `/list`,
+      and with `/file` (and `/url` for `endpoint: file`). Names may not begin with a
+      dot, so no data item can collide with it; `trash/` is an ordinary data path.
 
     **Signed URLs** (`/file`, `/upload`): issued by `/url`; their signature
     format is internal to the server. Any changed or missing value, a value
@@ -72,7 +73,7 @@ paths:
           required: true
           schema:
             type: string
-          description: File path relative to the data root, or `trash/…`.
+          description: File path relative to the data root, or `.trash/…`.
           example: "photos/cat.jpg"
         - name: exp
           in: query
@@ -262,7 +263,7 @@ paths:
                   type: string
                   default: ""
                   description: >
-                    For `file`, the file (relative to the data root, or `trash/…`).
+                    For `file`, the file (relative to the data root, or `.trash/…`).
                     For `upload`, the target directory ("" for the root). Its parent
                     directory must exist.
                   example: "photos/cat.jpg"
@@ -346,7 +347,7 @@ paths:
         Returns the contents of a directory, sorted with directories first then
         files (natural, case-insensitive order). Symlinks are excluded.
 
-        Pass `path` = `trash/` or `trash/subdir` to list the trash directory.
+        Pass `path` = `.trash/` or `.trash/subdir` to list the trash directory.
       requestBody:
         required: true
         content:
@@ -359,7 +360,7 @@ paths:
                   default: ""
                   description: >
                     Relative path of the directory to list. Empty string lists the root
-                    data directory. Prefix with `trash/` to list the trash directory.
+                    data directory. Prefix with `.trash/` to list the trash directory.
                   example: "documents"
       responses:
         "200":

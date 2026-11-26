@@ -64,6 +64,10 @@ since the old endpoints still run with their old optional API key while reachabl
 3. Point the document root at `APP_DIR/public/`.
 4. Delete `PUBLIC_DIR/api/`, the old `SRC_DIR`, and `src/config.local.php`.
 
+The trash is now addressed as `.trash/` instead of `trash/`. Before deploying, update
+every backend that builds or authorizes paths, as `docs/api-usage.md` ("Signed URLs")
+describes: a check that only blocks `trash/` would let users reach the trash.
+
 ### Configuration
 
 Copy `config.example.php` to `APP_DIR/config.php` on the server (it is gitignored and

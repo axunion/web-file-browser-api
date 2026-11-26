@@ -85,7 +85,7 @@ An `upload_origin` that isn't a non-empty string counts as unset.
 
 | Endpoint | Caller | Auth | Purpose |
 |---|---|---|---|
-| `POST /list` | backend | API key | list a directory (or `trash/…`) |
+| `POST /list` | backend | API key | list a directory (or `.trash/…`) |
 | `POST /rename` | backend | API key | rename in place; conflict is an error |
 | `POST /move` | backend | API key | move; conflicts get a `_N` suffix |
 | `POST /delete` | backend | API key | move to trash; conflicts get a `_N` suffix |
@@ -141,7 +141,7 @@ canonical = "GET\n/file\n" + path + "\n" + exp
 
 - `exp` must be in the future and at most 24 hours ahead (default 1 hour, long enough
   to play a video through).
-- `path` may start with `trash/`, as in `/list`.
+- `path` may start with `.trash/`, as in `/list`.
 - Supports a single `bytes=` `Range` (206) for media seeking; a malformed or
   multi-range header gets the whole file, and a range outside it gets 416. HEAD is not
   supported.

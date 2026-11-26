@@ -53,8 +53,11 @@ A 401 means the key didn't match; the message never says why.
 Your backend decides whether the signed-in user may see or upload a file, then asks
 `/url` for a URL and gives it to the browser. Normalize and validate the path before
 authorizing it: no leading or doubled slash, no `.` or `..` segment. The server trims
-leading and trailing slashes, so `/trash/x` reaches the trash too; a check like
-`path.startsWith("trash/")` is only sound on a normalized path.
+leading and trailing slashes, so `/.trash/x` reaches the trash too. Decide on the
+normalized first segment, and refuse any first segment that begins with a dot unless
+the user may see the trash, so a prefix you don't recognize fails closed. The trash
+prefix was once `trash/`: a backend that still blocks only that prefix lets `.trash/`
+through, and `trash/` is now an ordinary data path.
 
 The returned `url` is relative to the base URL: join it as `${API_BASE}/${url}`.
 
@@ -142,7 +145,7 @@ const data = await callApi(env, "list", { path: "documents" }); // "" lists the 
 // data.list: Array<{ type: "file" | "directory", name: string }>
 // Sorted: directories first, then files (natural order)
 
-const trash = await callApi(env, "list", { path: "trash/" });
+const trash = await callApi(env, "list", { path: ".trash/" });
 ```
 
 ### Rename a file or directory

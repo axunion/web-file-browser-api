@@ -101,7 +101,7 @@ try {
 
     // Test 4: Trash files are downloadable
     echo "  - Download from trash... ";
-    $response = ApiTestHelpers::request('GET', $url('trash/file-test-trashed.txt'));
+    $response = ApiTestHelpers::request('GET', $url('.trash/file-test-trashed.txt'));
     ApiTestHelpers::assertEquals('trashed', $response['body'], 'Trash file served');
     echo "OK\n";
 
@@ -138,7 +138,7 @@ try {
         'lock file' => ['file-test/.seq_lock', 400],
         'symlink to a dot-file in storage' => ['file-test/alias.txt', 400],
         'traversal' => ['../config.php', 400],
-        'traversal from trash' => ['trash/../config.php', 400],
+        'traversal from trash' => ['.trash/../config.php', 400],
     ];
     file_put_contents($dir . '/.seq_lock', '');
     ApiTestHelpers::assertTrue(is_link($dir . '/escape.txt') && is_link($dir . '/alias.txt'), 'Symlink fixtures created');

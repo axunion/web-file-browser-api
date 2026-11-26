@@ -180,13 +180,14 @@ function resolvePath(string $userPath): string
     return PathSecurity::resolveSafePath(API_DATA_DIR, $userPath);
 }
 
-// Path resolution with trash directory support
-// If path starts with "trash/", resolves to trash directory
+// Path resolution with trash directory support: a ".trash/" prefix resolves to
+// the trash directory. validateFileName() refuses dot-names, so no item in the
+// data directory can ever share that first segment.
 function resolvePathWithTrash(string $userPath): string
 {
     $segments = explode('/', trim($userPath, '/'));
 
-    if ($segments[0] === 'trash') {
+    if ($segments[0] === '.trash') {
         return PathSecurity::resolveSafePath(API_TRASH_DIR, implode('/', array_slice($segments, 1)));
     }
 

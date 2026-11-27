@@ -8,8 +8,8 @@ the endpoint contract.
 This API is a file store for applications that have their own backend. The backend
 signs users in and decides who may do what; this API trusts only that backend, which
 proves itself with an API key, and the short-lived URLs the API issues to it. All users
-of one deployment share one file space. It runs on ordinary shared hosting (Apache,
-PHP, FTP deploy) and uses no third-party runtime library.
+of one deployment share one file space. It runs on ordinary shared hosting (Apache and
+PHP) and uses no third-party runtime library.
 
 ```
 Browser ──sign-in──▶ Your backend (who may do what)
@@ -59,9 +59,9 @@ APP_DIR/
   writes deny `src/` and `storage/` (`Require all denied`), and only where that host
   honors `.htaccess` (`AllowOverride AuthConfig`); nothing covers `config.php`, which
   leaks `api_key` wherever it is served as text.
-- Deploy uploads `src/` and `public/` to `APP_DIR` over FTP. `config.php` is placed on
-  the server by hand once, so the key never goes through GitHub or the deploy workflow
-  (place it over SFTP or the host's file manager where possible, not plain FTP).
+- Only `src/` and `public/` are deployed to `APP_DIR`. `config.php` is placed on the
+  server by hand once, over an encrypted channel, so the key never goes through the
+  repository or a deploy pipeline.
 
 ### `config.php`
 

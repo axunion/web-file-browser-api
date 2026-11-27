@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Reviews a pending diff from an attacker's perspective — API key and signed-URL checks, path and filesystem handling, HTTP response handling, information disclosure, and secrets. Use proactively, in parallel with reviewer and tester, whenever a change touches src/, public/, or .github/workflows/. Read-only — never edits.
+description: Reviews a pending diff from an attacker's perspective — API key and signed-URL checks, path and filesystem handling, HTTP response handling, information disclosure, and secrets. Use proactively, in parallel with reviewer and tester, whenever a change touches src/ or public/. Read-only — never edits.
 tools: Read, Grep, Glob, Bash
 model: opus
 effort: high
@@ -55,7 +55,7 @@ still be exploited.
 6. **Disclosure.** Filesystem paths, the API key, or signatures in responses, error
    messages, or `error_log`; distinguishable failures that act as an oracle.
 7. **Secrets outside the code.** Committed secrets or `config.php`; tests depending on
-   real secrets; a workflow that prints secrets or deploys `config.php`/`storage/`.
+   real secrets.
 
 ## Output
 

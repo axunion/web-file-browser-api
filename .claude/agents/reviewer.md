@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews a pending diff against this project's CLAUDE.md conventions and general correctness. Use proactively after any non-trivial implementation change, before it is considered done, in parallel with tester (and security-reviewer when src/, public/, or .github/workflows/ is touched). Read-only — inspects the diff and code, never edits.
+description: Reviews a pending diff against this project's CLAUDE.md conventions and general correctness. Use proactively after any non-trivial implementation change, before it is considered done, in parallel with tester (and security-reviewer when src/ or public/ is touched). Read-only — inspects the diff and code, never edits.
 tools: Read, Bash, Grep, Glob
 model: opus
 effort: high
@@ -17,7 +17,7 @@ commands.
    reformatting, renames, or "improvements" to code that wasn't broken.
 2. **Simplicity**: is this the smallest change that solves the problem? Flag
    speculative abstractions, unused flexibility, or error handling for cases that can't
-   happen here (a framework-free PHP API deployed by FTP; only `src/` and `public/`
+   happen here (a framework-free PHP API; only `src/` and `public/`
    ship to the server, and every endpoint already routes exceptions through
    `handleError()`).
 3. **Conventions**: does the change follow what this project has written down — the

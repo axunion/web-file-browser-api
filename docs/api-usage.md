@@ -55,9 +55,7 @@ Your backend decides whether the signed-in user may see or upload a file, then a
 authorizing it: no leading or doubled slash, no `.` or `..` segment. The server trims
 leading and trailing slashes, so `/.trash/x` reaches the trash too. Decide on the
 normalized first segment, and refuse any first segment that begins with a dot unless
-the user may see the trash, so a prefix you don't recognize fails closed. The trash
-prefix was once `trash/`: a backend that still blocks only that prefix lets `.trash/`
-through, and `trash/` is now an ordinary data path.
+the user may see the trash, so a prefix you don't recognize fails closed.
 
 The returned `url` is relative to the base URL: join it as `${API_BASE}/${url}`.
 

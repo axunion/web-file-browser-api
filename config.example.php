@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // Copy to config.php in APP_DIR (beside src/) and adjust. config.php is never
-// committed or deployed; place it on the server by hand. Files are stored in
+// committed; place it on the server by hand. Files are stored in
 // storage/ beside it, created on first use.
 return [
     // Required: at least 32 printable ASCII characters without spaces, e.g.

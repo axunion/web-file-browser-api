@@ -5,6 +5,10 @@ upload, and download. Any backend you run (a Cloudflare Worker, a Node or PHP se
 script) calls it with an API key and hands browsers short-lived signed URLs it issues;
 see [`docs/architecture.md`](docs/architecture.md).
 
+This repository is finished and no longer maintained; it is kept as a reference
+implementation. Nothing deploys it: copy what is useful and adapt it to your own
+environment.
+
 ## Requirements
 
 - PHP 8.2+ with `fileinfo` (`intl` and `mbstring` recommended for Unicode filename handling),
@@ -49,30 +53,13 @@ APP_DIR/
   storage/          created on first request, writable by the web server
 ```
 
-Pushing to `main` deploys via FTP (GitHub Actions) after tests pass. Required repository
-secrets: `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`, and `APP_DIR` (FTP path, ending
-in `/`). A manual dry run is available under **Actions → Deploy → Run workflow**.
-
-When moving from the earlier layout (`PUBLIC_DIR/api/`, `PUBLIC_DIR/data/`,
-`SRC_DIR`), use a new `APP_DIR` outside the old `PUBLIC_DIR` and do it in this order,
-since the old endpoints still run with their old optional API key while reachable:
-
-1. Deploy to the new `APP_DIR` and place `config.php`. Nothing serves it yet, so no
-   request creates `storage/`.
-2. Create `APP_DIR/storage/` and move `PUBLIC_DIR/data/` and `PUBLIC_DIR/trash/` into
-   it, so that it holds `data/` and `trash/` directly.
-3. Point the document root at `APP_DIR/public/`.
-4. Delete `PUBLIC_DIR/api/`, the old `SRC_DIR`, and `src/config.local.php`.
-
-The trash is now addressed as `.trash/` instead of `trash/`. Before deploying, update
-every backend that builds or authorizes paths, as `docs/api-usage.md` ("Signed URLs")
-describes: a check that only blocks `trash/` would let users reach the trash.
+Copy `src/` and `public/` to `APP_DIR` by any means; apart from `config.php` (below),
+nothing else from the repository is needed on the server.
 
 ### Configuration
 
-Copy `config.example.php` to `APP_DIR/config.php` on the server (it is gitignored and
-never deployed by the workflow; use SFTP or the host's file manager if you can, since
-plain FTP sends the key in cleartext):
+Copy `config.example.php` to `APP_DIR/config.php` on the server (it is gitignored; place it
+over an encrypted channel, since it holds the key):
 
 ```php
 <?php

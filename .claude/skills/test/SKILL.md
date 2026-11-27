@@ -10,7 +10,7 @@ Run all project checks: unit tests, API tests, and PHPStan static analysis.
 ## Step 1: Detect a PHP runtime
 
 Running the checks requires PHP >= 8.2 with the `fileinfo`, `intl`, `mbstring`, and
-`curl` extensions (the same set CI installs). Developers are free to provide PHP however they like — do NOT assume a
+`curl` extensions. Developers are free to provide PHP however they like — do NOT assume a
 specific setup. Detect one in this order and use the first that works:
 
 1. **Local PHP** — `php -v 2>/dev/null | grep -q '^PHP'` succeeds in a

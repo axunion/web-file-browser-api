@@ -60,8 +60,8 @@ Nearly every real change touches the risk areas — `src/` and `public/`.
 - **Trivial** (typos, one-liners, doc/config tweaks): implement directly, no agents.
 - **Contained** (self-contained change in one area): optionally run `Explore` first to
   confirm a convention, implement directly, then run `reviewer` and `tester` in
-  parallel without asking — plus `security-reviewer` when `src/`, `public/`, or
-  `.github/workflows/` is touched.
+  parallel without asking — plus `security-reviewer` when `src/` or `public/` is
+  touched.
 - **Large, ambiguous, or high-risk**: propose `/goal` to the user instead of starting,
   with a condition naming the agents, e.g. "implement X; done when reviewer and
   security-reviewer report no findings and tester passes" — the evaluator only checks

@@ -1,9 +1,6 @@
 # Runtime data directories - track structure only
 /storage/data/*
 !/storage/data/.gitkeep
-!/storage/data/directory/
-/storage/data/directory/*
-!/storage/data/directory/.gitkeep
 /storage/trash/*
 !/storage/trash/.gitkeep
 /storage/.htaccess

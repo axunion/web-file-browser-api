@@ -47,8 +47,8 @@ it, so no stored file is reachable by URL.
 
 ```
 APP_DIR/
-  src/              deployed from src/
-  public/           deployed from public/; point the document root here
+  src/
+  public/           point the document root here
   config.php        placed by hand (see Configuration)
   storage/          created on first request, writable by the web server
 ```

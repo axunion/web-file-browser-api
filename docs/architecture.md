@@ -65,21 +65,10 @@ APP_DIR/
 
 ### `config.php`
 
-```php
-<?php
-
-declare(strict_types=1);
-
-return [
-    'api_key'       => '...', // required
-    'upload_origin' => 'https://app.example.com', // optional: CORS origin for /upload
-];
-```
-
-`api_key` is at least 32 printable ASCII characters without spaces
-(`bin2hex(random_bytes(32))`, for one). If it is missing or invalid, or `upload_origin`
-is a string that isn't an origin, every request fails with 500 and nothing is executed.
-An `upload_origin` that isn't a non-empty string counts as unset.
+The settings and their formats are listed in [`README.md`](../README.md)
+("Configuration"). They fail closed: if `api_key` is missing or invalid, or
+`upload_origin` is a string that isn't an origin, every request fails with 500 and
+nothing is executed. An `upload_origin` that isn't a non-empty string counts as unset.
 
 ## Endpoints
 

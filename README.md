@@ -1,13 +1,9 @@
 # Web File Browser API
 
 A security-first, framework-free PHP file store: list, rename, move, delete (to trash),
-upload, and download. Any backend you run (a Cloudflare Worker, a Node or PHP server, a
-script) calls it with an API key and hands browsers short-lived signed URLs it issues;
+upload, and download. Any backend you run (a serverless function, a Node or PHP server,
+a script) calls it with an API key and hands browsers short-lived signed URLs it issues;
 see [`docs/architecture.md`](docs/architecture.md).
-
-This repository is finished and no longer maintained; it is kept as a reference
-implementation. Nothing deploys it: copy what is useful and adapt it to your own
-environment.
 
 ## Requirements
 
@@ -76,9 +72,10 @@ return [
   is, every request fails with 500. Callers send it as
   `Authorization: Bearer <api_key>`. It also derives the key that signs URLs, so
   changing it revokes every issued URL.
-- `upload_origin`: optional; the browser origin (`https://host[:port]`, no path) allowed
-  to read `/upload` responses. Without it, uploads still work but the browser can't read
-  the stored filename.
+- `upload_origin`: optional; the browser origin (`http[s]://host[:port]`, no path) allowed
+  to read `/upload` responses. A non-empty value that isn't an origin fails every request
+  with 500. Without it, uploads still work but the browser can't read the stored
+  filename.
 
 Files are stored in `storage/data/` and `storage/trash/` beside `config.php`, created on
 the first request with owner-only permissions, together with a `storage/.htaccess` that

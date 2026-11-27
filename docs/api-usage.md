@@ -1,6 +1,6 @@
 # API Usage Guide
 
-Your backend (a Cloudflare Worker, a Node, PHP, or other server, or a script) calls the
+Your backend (a serverless function, a Node, PHP, or other server, or a script) calls the
 management endpoints (`/list`, `/rename`, `/move`, `/delete`, `/url`) with the API key;
 their responses carry no CORS headers, so browsers can't use them. For file bytes the
 backend asks `/url` for a short-lived signed URL and hands it to the browser, so

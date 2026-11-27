@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Serves one stored file for GET /file: Range handling, response headers, and
- * streaming (docs/architecture.md, "Signed URLs").
+ * streaming (docs/openapi.yaml, /file).
  */
 final class FileDownload
 {

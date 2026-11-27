@@ -20,8 +20,9 @@ exploitability end to end.
 The rules are written down elsewhere; cite them rather than restating them:
 
 - the Security Guidelines in `CLAUDE.md` (already in your context);
-- `docs/architecture.md`, the design: trust boundary, API key and signed-URL formats,
-  storage layout, response headers.
+- `docs/architecture.md`, the design: trust boundary, server layout, API key and
+  signed-URL formats, response headers, accepted risks;
+- `docs/openapi.yaml`, the endpoint contract.
 
 Judge a diff against `docs/architecture.md` and the current behavior, and report a
 regression; when the diff changes the design itself, judge whether the accepted risks
